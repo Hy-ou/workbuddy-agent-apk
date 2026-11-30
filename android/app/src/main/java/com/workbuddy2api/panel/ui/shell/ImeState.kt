@@ -1,8 +1,12 @@
 package com.workbuddy2api.panel.ui.shell
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Rect
 import android.os.Build
 import android.util.Log
+import android.view.View
 import android.view.ViewTreeObserver
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -20,6 +24,9 @@ private const val TAG = "WbIme"
 
 /** 判定键盘占位的阈值：占可视高度 15% 以上才算「键盘弹出来了」，排除导航栏/手势条抖动。 */
 private const val IME_HEIGHT_RATIO = 0.15f
+
+/** 判断「窗口是否已被压缩」时允许的误差（导航栏/状态栏进出的抖动）。 */
+private const val COMPRESSED_TOLERANCE_PX = 48
 
 /**
  * 键盘状态（跨 API 版本）。
@@ -43,6 +50,17 @@ data class ImeState(val visible: Boolean, val bottomShiftPx: Int)
  * 3. **API < 30 沉浸全屏**：`SYSTEM_UI_FLAG_IMMERSIVE_STICKY | LAYOUT_HIDE_NAVIGATION` 下
  *    `adjustResize` 不再压缩窗口，insets 又拿不到 —— 两条兜底同时失效，键盘直接盖住输入区
  *    （issue #5）。这里用「根视图高度 - 可视帧高度」把被盖住的高度算出来交给调用方补上。
+ *
+ * ## 为什么不能拿 DecorView 比（3.13.5 的坑，issue #5 复发）
+ *
+ * 3.13.5 用 `view.rootView.height - rect.height()` 判断窗口有没有被压缩。但 `rootView`
+ * 是 DecorView：在 Android 10 真机上 `adjustResize` 压的是 **content view**
+ * （`android.R.id.content`），DecorView 本身仍然是整屏高
+ * （用户日志：`shift=890 rootH=2280 frameH=1390`）。
+ * 于是标准布局也被判成「没压缩」，补了 890px 的底部留白，而 content 已经被压矮了 →
+ * **双重避让**：输入区被推到页面中上部，下方一大片空白。
+ *
+ * 现在改为比 **content view 的高度**：被压缩时 content ≈ frame，没压缩时 content ≈ 整屏。
  *
  * 注意：这里**不注册** `View.setOnApplyWindowInsetsListener`——那个监听器在
  * AndroidComposeView 上已经被 Compose 自己占用，抢过来会让全 App 的 insets 失效。
@@ -68,12 +86,15 @@ fun rememberImeState(): ImeState {
                 val threshold = (stableBottom * IME_HEIGHT_RATIO).toInt()
                 byFrame = stableBottom > 0 && covered > threshold
 
-                // 窗口被压缩时：根视图高度 == 可视帧高度 → hidden ≈ 0，不补。
-                // 沉浸全屏没压缩时：根视图还是整屏，可视帧矮了一个键盘 → hidden = 键盘高度。
+                // 窗口被压缩时：content view 高度 ≈ 可视帧高度 → 不补。
+                // 沉浸全屏没压缩时：content view 还是整屏，可视帧矮了一个键盘 → 补差值。
                 val hidden = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     0
                 } else {
-                    (view.rootView.height - rect.height()).let { if (it > threshold) it else 0 }
+                    val contentH = view.findContentView()?.height ?: view.rootView.height
+                    val compressed = contentH <= rect.height() + COMPRESSED_TOLERANCE_PX
+                    val shift = contentH - rect.height()
+                    if (!compressed && shift > threshold) shift else 0
                 }
                 shiftPx = hidden
                 if (hidden != lastShift) {
@@ -82,7 +103,8 @@ fun rememberImeState(): ImeState {
                     //   adb logcat -s WbIme
                     Log.i(
                         TAG,
-                        "shift=$hidden rootH=${view.rootView.height} frameH=${rect.height()} " +
+                        "shift=$hidden contentH=${view.findContentView()?.height} " +
+                            "rootH=${view.rootView.height} frameH=${rect.height()} " +
                             "visible=${byFrame || byInsets}",
                     )
                 }
@@ -96,4 +118,16 @@ fun rememberImeState(): ImeState {
     // API 30+ 以系统 insets 为准；更低的 API 只能靠帧差兜底。
     val visible = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) byInsets || byFrame else byFrame
     return ImeState(visible, shiftPx)
+}
+
+/** 取 Activity 的 content view（`android.R.id.content`）；拿不到时返回 null 让调用方退回 rootView。 */
+private fun View.findContentView(): View? {
+    val activity = context.findActivity() ?: return null
+    return activity.findViewById(android.R.id.content)
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

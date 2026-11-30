@@ -2,6 +2,7 @@ package com.workbuddy2api.panel.dsh
 
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import com.workbuddy2api.panel.util.DeviceEnv
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
@@ -39,6 +40,7 @@ class DshManager private constructor(private val app: Application) {
         private const val PORT_START = 8300
         private const val PORT_TRIES = 10
         private const val EXTRACTED_MARK = ".extracted"
+        private const val PID_FILE = "dsh-node.pid"
         private val TOKEN_URL = Pattern.compile("http://127\\.0\\.0\\.1:\\d+/\\?token=[A-Za-z0-9_\\-]+")
 
         @Volatile private var instance: DshManager? = null
@@ -74,6 +76,14 @@ class DshManager private constructor(private val app: Application) {
     @Volatile private var process: Process? = null
     @Volatile private var tokenUrl: String? = null
     @Volatile private var tokenConsumed: Boolean = false
+    /** 复用了已有内核时记下它的 pid（此时 `process` 为 null）。pid=0 表示看得见端口但认不出进程。 */
+    @Volatile private var reusedPid: Int? = null
+    /**
+     * 用户主动「重启」但旧内核杀不掉（比如 root 起的，跨 uid 会 EPERM）时置位一次：
+     * 下一次 [doStart] 跳过复用、强制起新进程。否则重启按钮会一直复用到同一个内核，
+     * 表现为「点了重启没反应」。
+     */
+    @Volatile private var skipReuseOnce = false
 
     /**
      * 只读内核树（dshroot / bin）根目录。
@@ -102,7 +112,7 @@ class DshManager private constructor(private val app: Application) {
     fun kernelOnSharedStorage(): Boolean =
         kernelDir().absolutePath.startsWith(StorageAccess.sharedRoot().absolutePath)
     fun logFile(): File = File(app.filesDir, "dsh-web.log")
-    fun isRunning(): Boolean = process != null && _state.value is State.Running
+    fun isRunning(): Boolean = _state.value is State.Running && currentPid() != null
 
     /** WebView 应该加载的地址：token 未消费用带 token 的一次性 URL，消费后走 cookie 会话的 base URL。 */
     fun webUrl(): String? {
@@ -114,14 +124,64 @@ class DshManager private constructor(private val app: Application) {
     fun baseUrl(): String? = tokenUrl?.substringBefore("/?")
 
     /** 页面成功加载后调用：token 已换到 cookie，后续不要再访问一次性 URL。 */
-    fun markTokenConsumed() { tokenConsumed = true }
+    fun markTokenConsumed() {
+        tokenConsumed = true
+        // 页面已经连上这个内核 → 此刻才是清理多余内核的安全时机（issue #6 建议 2/4）。
+        // 启动阶段绝不杀：会把页面正在等的那个杀掉，触发「启动失败」循环。
+        bg.launch { runCatching { cleanupStaleKernels() } }
+    }
+
+    /**
+     * 页面就绪后收敛到单实例：杀掉除当前内核以外的所有 DSH 实例。
+     *
+     * 只保留 `process` 这个（本实例拉起、页面正连着的）。复用场景下 `process == null`，
+     * 此时保留的 pid 是复用时记下的 [reusedPid]。
+     */
+    /**
+     * 收敛到单实例：只清理**本进程可见的其它内核子进程**。
+     *
+     * 注意 `hidepid` 下 App 看不到非子进程的内核（见 [KernelInstances] 类注释），
+     * 所以这里能做的只是「同一个 App 进程里多起出来的那一个」——真正的双内核防线
+     * 是 [doStart] 开头「探到已有内核就不起第二个」。
+     */
+    private fun cleanupStaleKernels() {
+        val keepPid = currentPid() ?: return
+        val stale = KernelInstances.list(excludePid = keepPid)
+        if (stale.isEmpty()) return
+        Log.w(
+            TAG,
+            "收敛到单实例：保留 pid=$keepPid，清理 ${stale.size} 个多余内核：" +
+                stale.joinToString { "pid=${it.pid} port=${it.port} logs=${it.openSessionLogs}" },
+        )
+        stale.forEach { KernelInstances.kill(it.pid) }
+    }
+
+    /** 当前内核的 pid：优先 `Process.pid`，拿不到退回 pid 文件/复用记录。 */
+    private fun currentPid(): Int? {
+        process?.let { p -> pidOf(p)?.let { return it } }
+        reusedPid?.let { if (KernelInstances.alive(it)) return it }
+        val fromFile = runCatching { File(app.filesDir, PID_FILE).readText().trim().toInt() }.getOrNull()
+        if (fromFile != null && KernelInstances.alive(fromFile)) return fromFile
+        return null
+    }
+
+    private fun pidOf(p: Process): Int? {
+        val pid = runCatching {
+            val m = Process::class.java.getMethod("pid")
+            (m.invoke(p) as? Long) ?: -1L
+        }.getOrDefault(-1L)
+        return if (pid > 0) pid.toInt() else null
+    }
 
     /** 已解压标记（含条目数与耗时），null 表示首启还需解压。 */
     fun extractedInfo(): String? = File(kernelDir(), EXTRACTED_MARK).takeIf { it.isFile }?.readText()
 
     suspend fun start(): State = mutex.withLock {
         val cur = _state.value
-        if (cur is State.Running && process != null) return@withLock cur
+        // 复用场景下 process 为 null 但内核活着（reusedPid）；只要有一个在就是 Running。
+        if (cur is State.Running && (process != null || reusedPid?.let { KernelInstances.alive(it) } == true)) {
+            return@withLock cur
+        }
         val result = try {
             withContext(NonCancellable + Dispatchers.IO) { doStart() }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -141,8 +201,35 @@ class DshManager private constructor(private val app: Application) {
                     "DSH 内核不可用；网关与原生助手仍可正常使用。",
             )
         }
-        // 先结束上一次的 node（否则它的 cwd 还指着旧目录，迁移后删不掉旧树）
-        killStaleNode()
+        // ── 单实例检查（issue #6）──────────────────────────────────────────────
+        // App 进程重启后旧内核往往还活着（Android 10 没有 phantom-process 机制），
+        // 再起一个就是双内核：端口顺延 8300→8301，两边同时往同一份 session 日志追加
+        // zstd 帧 → 历史损坏（corrupt Zstandard session log）。
+        // 所以：只要探到已有内核，就**绝不起第二个**。
+        val pidFromFile = runCatching { File(app.filesDir, PID_FILE).readText().trim().toInt() }.getOrNull() ?: 0
+        val running = if (skipReuseOnce) {
+            skipReuseOnce = false
+            Log.w(TAG, "用户主动重启且旧内核不可结束，本次跳过复用、强制起新进程")
+            null
+        } else {
+            runCatching { KernelInstances.findRunning(pidFromFile) }.getOrNull()
+        }
+        Log.i(
+            TAG,
+            "单实例检查：pidFromFile=$pidFromFile 探测到=" +
+                (running?.let { "pid=${it.pid}/port=${it.port}" } ?: "无") +
+                " (" + KernelInstances.diagnose() + ")",
+        )
+        if (running != null) {
+            reusedPid = running.pid.takeIf { it > 0 }
+            tokenUrl = "http://127.0.0.1:${running.port}"
+            // 不是本实例起的，没有一次性 token 可用 → 交给已建立的 cookie 会话。
+            tokenConsumed = true
+            runCatching { rememberPidFile(running.pid) }
+            return State.Running(tokenUrl!!)
+        }
+        reusedPid = null
+        runCatching { File(app.filesDir, PID_FILE).delete() }
         val kernel = kernelDir()
         val home = homeDir()
         ensureLayout(kernel, home)
@@ -260,6 +347,10 @@ class DshManager private constructor(private val app: Application) {
             ?: return State.Failed("未取得 DSH 控制台地址（token 超时）：\n${logTail(24)}")
         tokenUrl = finalUrl
         tokenConsumed = false
+        // 新内核已经就绪（token 到手 + 端口可达）→ 此刻收敛到单实例是安全的。
+        // 不能只靠页面的 onPageFinished：内核重启后 WebView 往往不重载，那个回调不会再来
+        // （真机实测：重启内核后旧的多余内核一直活着）。
+        runCatching { cleanupStaleKernels() }
         return State.Running(finalUrl)
     }
 
@@ -272,6 +363,22 @@ class DshManager private constructor(private val app: Application) {
                 if (!p.waitForCompat(4_000)) p.destroyForciblyCompat()
             }
         }
+        // 复用来的内核没有 Process 句柄，按 pid 结束；否则 restart() 会再次复用它，永远换不掉。
+        val reused = reusedPid
+        val wasReused = tokenUrl != null && p == null
+        reusedPid = null
+        if (reused != null && reused > 0 && KernelInstances.alive(reused)) {
+            if (!KernelInstances.kill(reused)) {
+                // 跨 uid（root 手动起的）杀不掉：下次启动别复用，让用户的重启真正生效。
+                skipReuseOnce = true
+                Log.w(TAG, "内核 pid=$reused 结束失败（多半是 root 起的），下次启动将强制起新进程")
+            }
+        } else if (wasReused && reused == null) {
+            // 只知道端口、认不出进程（hidepid 挡住了 pid）→ 同样杀不掉。
+            skipReuseOnce = true
+            Log.w(TAG, "复用的内核认不出 pid，无法结束；下次启动将强制起新进程")
+        }
+        runCatching { File(app.filesDir, PID_FILE).delete() }
         _state.value = State.Stopped
     }
 
@@ -314,26 +421,21 @@ class DshManager private constructor(private val app: Application) {
 
     /** 记录 node 进程 pid，供下次启动时清理孤儿进程（同 uid 可直接 kill）。 */
     private fun rememberPid(p: Process) {
-        // Process#pid 是 API 26；用反射兼容 minSdk 24，拿不到就跳过（仅影响孤儿清理）。
-        val pid: Long = runCatching {
-            val m = Process::class.java.getMethod("pid")
-            (m.invoke(p) as? Long) ?: -1L
-        }.getOrDefault(-1L)
-        if (pid > 0) {
-            runCatching { File(app.filesDir, "dsh-node.pid").writeText(pid.toString()) }
+        val pid = pidOf(p)
+        if (pid != null) {
+            rememberPidFile(pid)
+        } else {
+            // 反射拿不到 pid（API 30+ 部分 ROM 已失效，真机实测该文件根本不存在）：
+            // 从 /proc 按 cmdline 找刚拉起的那个。多个时取最大的（最新）。
+            val found = KernelInstances.list().maxByOrNull { it.pid }
+            if (found != null) rememberPidFile(found.pid)
         }
     }
 
-    /** 清理上次异常退出遗留的 node（避免端口与内存被孤儿进程长期占用）。 */
-    private fun killStaleNode() {
-        val f = File(app.filesDir, "dsh-node.pid")
-        if (!f.isFile) return
-        val pid = runCatching { f.readText().trim().toInt() }.getOrNull()
-        runCatching { f.delete() }
-        if (pid == null || pid <= 0) return
-        runCatching { android.os.Process.killProcess(pid) }
-        Thread.sleep(250)
+    private fun rememberPidFile(pid: Int) {
+        runCatching { File(app.filesDir, PID_FILE).writeText(pid.toString()) }
     }
+
     // ───────────────────────── P2：插件开关 / 安全模式 / 备份 / 我的补丁 ─────────────────────────
 
     private fun statePrefs() = app.getSharedPreferences("wb_dsh_state", android.content.Context.MODE_PRIVATE)
