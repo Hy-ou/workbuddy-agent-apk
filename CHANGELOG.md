@@ -1,7 +1,7 @@
 # 开发记录（CHANGELOG）
 
 > 版本号对应 `android/app/build.gradle.kts` 的 `versionName`；日期为开发/验证时间（Asia/Shanghai）。
-> 详细问题排查过程见 [docs/troubleshooting.md](docs/troubleshooting.md)。
+> 详细问题排查过程见 `docs/troubleshooting.md`（已移除）。
 
 ---
 
@@ -239,7 +239,7 @@ WebView 往往不重载，`onPageFinished` 不会再来，只靠它清理会漏�
 - **验证**：Redmi K90 Ultra（M332BF）/ Android 17 / KernelSU root + Shizuku root：
   720×1280@320 → displayId 9、owner uid 0；KernelSU 在虚拟屏 `visible=true`，
   `frame.png` 98 KB，控制台预览正常；杀服务后重进控制台回到「未开启」。
-- 详见 [docs/virtual-display.md](docs/virtual-display.md)。
+- 详见 `docs/virtual-display.md`（已移除）。
 
 ### 修复：DSH 全屏顶部黑边
 
@@ -250,7 +250,7 @@ WebView 往往不重载，`onPageFinished` 不会再来，只靠它清理会漏�
 
 - **3.13.1 / versionCode 30**；单元测试 58 项通过；`lintDebug` 0 error。
 - 新增 `android/vds-helper/src/com/wb/vds/Server.java` 与 `assets/vds.dex`（构建命令见
-  [docs/virtual-display.md](docs/virtual-display.md)）。
+  `docs/virtual-display.md`（已移除））。
 
 ---
 
@@ -276,7 +276,7 @@ WebView 往往不重载，`onPageFinished` 不会再来，只靠它清理会漏�
 - **前置条件**：Android 10+（API 29）且 Shizuku 已授权；未满足时页面与工具都给出可读提示。
 - **已知限制**：单实例应用（如微信）启动到虚拟屏后真机窗口会被移走；`FLAG_SECURE` 页面截图黑屏；
   真机熄屏后 overlay 显示可能停止合成；虚拟屏内的操作是真实账号操作，禁止用于支付/转账。
-  详见 [docs/virtual-display.md](docs/virtual-display.md)。
+  详见 `docs/virtual-display.md`（已移除）。
 
 ### 版本
 

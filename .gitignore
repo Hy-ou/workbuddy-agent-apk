@@ -22,3 +22,6 @@ android/app/src/main/assets/payload-dsh.zip
 # ---- 系统 ----
 .DS_Store
 Thumbs.db
+
+# ---- 本地文档（不随仓库上传）----
+docs/

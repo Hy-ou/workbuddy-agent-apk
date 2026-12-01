@@ -61,7 +61,7 @@
 - **内置移动端插件** `@workbuddy/dsh-mobile`：给内核补上真正能跑的执行通道
   （`wb_sh` = `/system/bin/sh`、`wb_shizuku` = Shizuku uid 2000、`wb_env` 体检、`wb_notify` 通知），
   并把「这台手机有什么」写成 system prompt 里的环境手册，避免 Agent 反复调用不存在的 bash。
-  详见 [docs/mobile-agent-plugin.md](docs/mobile-agent-plugin.md)。
+  实现见 `android/app/src/main/java/com/workbuddy2api/panel/dsh/MobilePlugin.kt` 的类注释。
 - **DSH 两种布局**：默认标准布局（保留 DSH 顶栏、底部 6 Tab 与系统状态栏，和以前一样）；
   点 DSH 顶栏的「全屏使用」进入沉浸全屏（隐藏顶栏/底部导航/系统栏，页面顶到 y=0），
   顶部居中浮动「退出全屏」按钮（避让挖孔）返回标准布局，返回键优先退出全屏。
@@ -76,13 +76,13 @@
   `wb_vinput`（tap/swipe/key/text）；原生助手也提供同名能力。
 - 启动会先结束该 App 在真机上的实例，再在虚拟屏重新打开，并在 2 秒后核对任务实际落点；微信等拒绝副屏的 App 会明确报错，不再假成功。
 - 前置：Android 8+ 且 Shizuku 已授权（创建/截图/启动/输入都走它）。限制（单实例应用、
-  FLAG_SECURE 黑屏、服务生命周期等）见 [docs/virtual-display.md](docs/virtual-display.md)。
+  FLAG_SECURE 黑屏、服务生命周期等）见 `vdisplay/VirtualScreen.kt` 的类注释。
 
 ### 界面预览
 
 <p align="center">
-  <img src="docs/screenshots/overview.jpg" width="45%" alt="总览页：账号池状态、剩余积分、快捷操作与账号健康" />
-  <img src="docs/screenshots/dsh-console.jpg" width="45%" alt="DSH 内核控制台：分析当前运行环境的对话与工具调用" />
+  <img src="assets/screenshots/overview.jpg" width="45%" alt="总览页：账号池状态、剩余积分、快捷操作与账号健康" />
+  <img src="assets/screenshots/dsh-console.jpg" width="45%" alt="DSH 内核控制台：分析当前运行环境的对话与工具调用" />
 </p>
 
 | 总览 | DSH 内核控制台 |
@@ -177,11 +177,8 @@ cd android
 workbuddy-agent-apk/
 ├── README.md                     ← 本文档
 ├── CHANGELOG.md                  ← 版本开发记录
-├── docs/
-│   ├── architecture.md           ← 架构与关键实现
-│   ├── troubleshooting.md        ← 真机问题排查与修复记录
-│   ├── virtual-display.md        ← 安卓虚拟屏：原理、工具、限制
-│   └── upstream-integration.md   ← 参考项目的可整合功能评估
+├── assets/
+│   └── screenshots/              ← README 里的界面预览图
 ├── THIRD_PARTY.md                ← 第三方组件与许可
 └── android/
     ├── build_gateway.ps1         ← Go 网关交叉编译脚本
@@ -275,7 +272,7 @@ adb shell am start -n com.workbuddy2api.panel/.MainActivity --ei tab 2 --es mode
 2. 打开「设置 → 虚拟屏 → 虚拟屏控制台」，选分辨率后点「开启虚拟屏」；
 3. 画面区可实时预览并点按；也可以直接对 DSH 说「用虚拟屏帮我操作 XX App」；
 4. 用完点「关闭虚拟屏」会结束 shell/root 侧服务（不改系统设置）；服务独立于 App，App 退出后虚拟屏仍在。
-完整原理、工具调用与限制见 [docs/virtual-display.md](docs/virtual-display.md)。
+完整原理、工具调用与限制见 `vdisplay/VirtualScreen.kt`、`dsh/MobilePlugin.kt` 的注释。
 
 ---
 

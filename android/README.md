@@ -140,7 +140,7 @@ cd android && gradle test
   再 `am start --display`；2 秒后解析 `dumpsys activity activities` 的 `Display #` 段落核对
   任务落点，只有落在虚拟屏才返回成功。微信等启动后由自身进程把界面拉回真机（display 0）的
   App 现在会明确报错并在控制台常驻显示，不再假成功。版本 3.13.2 / versionCode 31；
-  58 tests / lint 0。详见 [../docs/virtual-display.md](../docs/virtual-display.md)。
+  58 tests / lint 0。详见 `docs/virtual-display.md`（已移除）。
 
 - **3.13.1（2026-11-10）**：修复虚拟屏在 Android 17/HyperOS 上无法启动 App。虚拟屏改由
   Shizuku 侧 `app_process` 服务（`android/vds-helper` → `assets/vds.dex`）创建并持有
@@ -150,7 +150,7 @@ cd android && gradle test
   `Display Id is not valid`）。`validate` 用 `kill -0 <pid>` 清理服务死后的残留状态。
   同时去掉 DSH 全屏 WebView 的 `WindowInsets.displayCutout` 内边距，修复顶部黑边。
   版本 3.13.1 / versionCode 30；58 tests / lint 0。详见
-  [../docs/virtual-display.md](../docs/virtual-display.md)。
+  `docs/virtual-display.md`（已移除）。
 
 - **3.13.0（2026-11-10）**：安卓虚拟屏。新增 `vdisplay/VirtualScreen`：经 Shizuku 创建系统级
   overlay display（`settings put global overlay_display_devices`），支持 `screencap -d` 截图、
@@ -159,7 +159,7 @@ cd android && gradle test
   DSH 插件新增 `wb_vdisplay` / `wb_vscreen` / `wb_vinput`，宿主桥新增 `POST /vdisplay`，环境手册加「虚拟屏」一节；
   原生助手新增 `vdisplay` / `vlaunch` / `vscreen` / `vtap` / `vswipe` / `vtype` / `vkey`。
   前置 Android 10+ 且 Shizuku 已授权；单实例应用/FLAG_SECURE/熄屏等限制见
-  [../docs/virtual-display.md](../docs/virtual-display.md)。版本 3.13.0 / versionCode 29。
+  `docs/virtual-display.md`（已移除）。版本 3.13.0 / versionCode 29。
 
 - **3.12.0（2026-11-10）**：DSH 控制台全屏沉浸 + 掉帧优化。进入「助手 → DSH 内核」默认隐藏 App 顶栏与
   底部 6 Tab，并隐藏系统状态栏 / 手势条（边缘上滑临时唤出），WebView 占满整屏并按
@@ -205,12 +205,12 @@ cd android && gradle test
   结果改从 `clipData` 收集（多选时 `data.data` 为 null）；释放未归还的 `ValueCallback`；
   `FILE_PROBE_JS` 把 `hidden` 的 file input 改成 1px 不可见块并在点击时打日志；
   新增 `WbDshFile` 日志标签。排查方法见
-  [../docs/troubleshooting.md](../docs/troubleshooting.md) 第 10 节。版本 3.10.1 / versionCode 22。
+  `docs/troubleshooting.md`（已移除） 第 10 节。版本 3.10.1 / versionCode 22。
 
 - **3.10.0（2026-10-21）**：内置 DSH 插件 `@workbuddy/dsh-mobile`（Android 执行通道 + 环境手册）。
   背景：真机上 Agent 调 bash 必失败 —— `dsh-bash-local` 执行 `spawn("bash", …)`，而 Android 只有
   `/system/bin/sh`（mksh）；且内核提示词里没有任何「这台手机有什么」的事实，模型只能猜。
-  做法（插件而非预设，理由见 [../docs/mobile-agent-plugin.md](../docs/mobile-agent-plugin.md)）：
+  做法（插件而非预设，理由见 `docs/mobile-agent-plugin.md`（已移除））：
   - 插件源码 `dsh/assets/dsh-plugins/wb-mobile/`（零依赖 ESM，只 import `node:`），
     构建时经 `sourceSets.main.assets.srcDir("../dsh/assets")` 并入 APK；
   - `dsh/MobilePlugin.kt` 每次启动内核前把它复制到
