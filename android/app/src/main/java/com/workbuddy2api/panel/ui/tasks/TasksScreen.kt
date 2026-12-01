@@ -64,6 +64,7 @@ import com.workbuddy2api.panel.ui.components.StatusChip
 import com.workbuddy2api.panel.ui.components.Tone
 import com.workbuddy2api.panel.ui.components.WbButton
 import com.workbuddy2api.panel.ui.components.WbCard
+import com.workbuddy2api.panel.ui.components.WbRefreshIcon
 import com.workbuddy2api.panel.ui.components.WbProgress
 import com.workbuddy2api.panel.ui.components.WbPullRefresh
 import com.workbuddy2api.panel.ui.components.WbTopBar
@@ -183,8 +184,8 @@ fun TasksScreen(repo: WbRepository) {
 
     /** 顶栏 / 下拉刷新：账号、队列、已展开账号的任务一起刷新。 */
     fun refreshAll() {
-        overviewLoader.refresh(quiet = true)
-        queueLoader.refresh(quiet = true)
+        overviewLoader.refreshUser()
+        queueLoader.refreshUser()
         if (expandedUid != null) tasksReload++
     }
 
@@ -268,17 +269,12 @@ fun TasksScreen(repo: WbRepository) {
 
     Column(Modifier.fillMaxSize()) {
         WbTopBar(title = "任务中心", subtitle = "自动任务与队列进度") {
-            IconButton(onClick = { refreshAll() }, enabled = !overviewLoader.refreshing) {
-                if (overviewLoader.refreshing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = colors.accent,
-                    )
-                } else {
-                    Icon(Icons.Filled.Refresh, contentDescription = "刷新", tint = colors.ink)
-                }
-            }
+            WbRefreshIcon(
+                refreshing = overviewLoader.refreshing,
+                onClick = { refreshAll() },
+                contentDescription = "刷新",
+                tint = colors.ink,
+            )
         }
 
         when (val s = overviewLoader.state) {

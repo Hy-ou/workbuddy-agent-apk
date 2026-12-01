@@ -27,6 +27,7 @@ import com.workbuddy2api.panel.ui.components.ErrorBox
 import com.workbuddy2api.panel.ui.components.LoadingBox
 import com.workbuddy2api.panel.ui.components.LocalSnackbar
 import com.workbuddy2api.panel.ui.components.WbPullRefresh
+import com.workbuddy2api.panel.ui.components.WbRefreshIcon
 import com.workbuddy2api.panel.ui.components.WbTopBar
 import com.workbuddy2api.panel.ui.state.Loadable
 import com.workbuddy2api.panel.ui.state.rememberPollingLoader
@@ -65,16 +66,19 @@ fun OverviewScreen(
             title = "总览",
             subtitle = subtitle,
             actions = {
-                IconButton(onClick = { overview.refresh() }) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = "刷新", tint = wb.ink2)
-                }
+                WbRefreshIcon(
+                    refreshing = overview.refreshing,
+                    onClick = { overview.refreshUser() },
+                    contentDescription = "刷新",
+                    tint = wb.ink2,
+                )
             },
         )
         when (val st = overview.state) {
             is Loadable.Loading -> LoadingBox()
             is Loadable.Failed -> ErrorBox(st.message) { overview.refresh() }
             is Loadable.Ready -> {
-                WbPullRefresh(refreshing = overview.refreshing, onRefresh = { overview.refresh() }) {
+                WbPullRefresh(refreshing = overview.refreshing, onRefresh = { overview.refreshUser() }) {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),

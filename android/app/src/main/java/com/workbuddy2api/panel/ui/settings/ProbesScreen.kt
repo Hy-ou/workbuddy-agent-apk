@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.workbuddy2api.panel.data.ModelProbes
 import com.workbuddy2api.panel.data.WbRepository
 import com.workbuddy2api.panel.ui.components.EmptyState
+import com.workbuddy2api.panel.ui.components.WbRefreshIcon
 import com.workbuddy2api.panel.ui.components.ErrorBox
 import com.workbuddy2api.panel.ui.components.LoadingBox
 import com.workbuddy2api.panel.ui.components.StatusChip
@@ -113,22 +114,18 @@ fun ProbesScreen(repo: WbRepository, onBack: () -> Unit) {
             subtitle = subtitle,
             onBack = onBack,
             actions = {
-                IconButton(
-                    onClick = { if (!loader.refreshing) loader.refresh() },
-                    enabled = !loader.refreshing,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Refresh,
-                        contentDescription = "刷新探测结果",
-                        tint = colors.ink2,
-                    )
-                }
+                WbRefreshIcon(
+                    refreshing = loader.refreshing,
+                    onClick = { loader.refreshUser() },
+                    contentDescription = "刷新探测结果",
+                    tint = colors.ink2,
+                )
             },
         )
 
         WbPullRefresh(
             refreshing = loader.refreshing,
-            onRefresh = { loader.refresh(quiet = true) },
+            onRefresh = { loader.refreshUser() },
             modifier = Modifier.weight(1f),
         ) {
             LazyColumn(

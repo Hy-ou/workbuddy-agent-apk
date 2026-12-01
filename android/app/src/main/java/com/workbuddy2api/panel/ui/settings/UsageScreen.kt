@@ -34,6 +34,7 @@ import com.workbuddy2api.panel.data.UsageAgg
 import com.workbuddy2api.panel.data.UsageSnapshot
 import com.workbuddy2api.panel.data.WbRepository
 import com.workbuddy2api.panel.ui.components.EmptyState
+import com.workbuddy2api.panel.ui.components.WbRefreshIcon
 import com.workbuddy2api.panel.ui.components.ErrorBox
 import com.workbuddy2api.panel.ui.components.FilterChips
 import com.workbuddy2api.panel.ui.components.InfoRow
@@ -95,16 +96,12 @@ fun UsageScreen(repo: WbRepository, onBack: () -> Unit) {
             subtitle = "范围 " + USAGE_RANGES[rangeIndex],
             onBack = onBack,
             actions = {
-                IconButton(
-                    onClick = { if (!loader.refreshing) loader.refresh() },
-                    enabled = !loader.refreshing,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Refresh,
-                        contentDescription = "刷新用量",
-                        tint = colors.ink2,
-                    )
-                }
+                WbRefreshIcon(
+                    refreshing = loader.refreshing,
+                    onClick = { loader.refreshUser() },
+                    contentDescription = "刷新用量",
+                    tint = colors.ink2,
+                )
             },
         )
 
@@ -122,7 +119,7 @@ fun UsageScreen(repo: WbRepository, onBack: () -> Unit) {
 
         WbPullRefresh(
             refreshing = loader.refreshing,
-            onRefresh = { loader.refresh(quiet = true) },
+            onRefresh = { loader.refreshUser() },
             modifier = Modifier.weight(1f),
         ) {
             LazyColumn(

@@ -191,12 +191,32 @@ fun DshScreen(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 420.dp)
+                        .heightIn(max = 260.dp)
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 10.dp),
                 ) {
                     Text(
                         manager.logTail().ifBlank { "暂无日志" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = wb.ink2,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                // 宿主侧日志（内核单实例 / 键盘避让 / 渲染进程）：写 logcat 的同时落盘，
+                // 见 util/HostLog。issue #6 反馈「debug 包里 logcat 找不到 WbDsh」——
+                // 环形缓冲会把启动那一刻的行冲掉，这里给出一条不受缓冲影响的历史。
+                Text("宿主日志", style = MaterialTheme.typography.titleMedium, color = wb.ink)
+                Text("files/logs/host.log（最近 80 行）", style = MaterialTheme.typography.bodySmall, color = wb.ink3)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 10.dp),
+                ) {
+                    Text(
+                        com.workbuddy2api.panel.util.HostLog.tail(80).ifBlank { "暂无日志" },
                         style = MaterialTheme.typography.bodySmall,
                         color = wb.ink2,
                         fontFamily = FontFamily.Monospace,
@@ -504,6 +524,7 @@ private fun DshWebViewInstance(
             val v = webHolder.view
             webHolder.view = null
             if (v != null) {
+                com.workbuddy2api.panel.ui.shell.PageViewport.detach(v)
                 runCatching { v.stopLoading() }
                 runCatching { (v.parent as? android.view.ViewGroup)?.removeView(v) }
                 runCatching { v.destroy() }
@@ -516,6 +537,8 @@ private fun DshWebViewInstance(
         factory = { ctx ->
             WebView(ctx).apply {
                 webHolder.view = this
+                // 键盘避让的判据要问页面（visualViewport），这里把实例挂给探针。
+                com.workbuddy2api.panel.ui.shell.PageViewport.attach(this)
                 // 不透明底色：透明 WebView 会让整屏每帧多一次 alpha 混合，是滚动掉帧的常见来源。
                 setBackgroundColor(wb.bg.toArgb())
                 overScrollMode = android.view.View.OVER_SCROLL_NEVER

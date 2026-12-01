@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -45,6 +46,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidableCompositionLocal
@@ -639,7 +642,16 @@ fun FilterChips(labels: List<String>, selectedIndex: Int, onSelect: (Int) -> Uni
     }
 }
 
-/** 下拉刷新容器：material3 [PullToRefreshBox] 的薄封装，内容自行填满。 */
+/**
+ * 下拉刷新容器：material3 [PullToRefreshBox] 的薄封装，内容自行填满。
+ *
+ * 指示器**显式指定配色**：默认实现取 `MaterialTheme.primary` / `surfaceContainer`，
+ * 本 App 的 surface 与容器色几乎同色，深色主题下那个小圈经常糊在背景里，
+ * 看起来就像「下拉没反应」。这里固定用 surface 底 + accent 圈。
+ *
+ * 另外 `refreshing` 必须真的被点亮（沿用 [androidx.compose.material3.pulltorefresh.PullToRefreshBox]
+ * 的语义）——所以下拉回调请传 `Loader.refreshUser()`，不要传 `refresh(quiet = true)`。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WbPullRefresh(
@@ -648,12 +660,51 @@ fun WbPullRefresh(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val c = LocalWbColors.current
+    val state = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = onRefresh,
         modifier = modifier.fillMaxSize(),
+        state = state,
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = state,
+                isRefreshing = refreshing,
+                modifier = Modifier.align(Alignment.TopCenter),
+                containerColor = c.surface,
+                color = c.accent,
+            )
+        },
         content = content,
     )
+}
+
+/**
+ * 顶栏刷新按钮：请求在飞时就地换成小转圈。
+ *
+ * 本地网关一次请求常常 10ms 内返回，`refreshing` 在同一帧里 true→false，
+ * 按钮外观与列表内容都没变 —— 用户判定「点了没反应」。换成转圈后至少有一次可见变化。
+ */
+@Composable
+fun WbRefreshIcon(
+    refreshing: Boolean,
+    onClick: () -> Unit,
+    contentDescription: String,
+    tint: Color = LocalWbColors.current.ink2,
+) {
+    val c = LocalWbColors.current
+    IconButton(onClick = onClick, enabled = !refreshing) {
+        if (refreshing) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = c.accent,
+            )
+        } else {
+            Icon(Icons.Filled.Refresh, contentDescription = contentDescription, tint = tint)
+        }
+    }
 }
 
 /**

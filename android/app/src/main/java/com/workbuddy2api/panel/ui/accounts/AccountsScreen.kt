@@ -277,7 +277,7 @@ fun AccountsScreen(repo: WbRepository) {
                 // 其余情况即 Ready：用上面已取出的 overview 渲染，避免裸泛型类型判断。
                 else -> WbPullRefresh(
                     refreshing = loader.refreshing,
-                    onRefresh = { loader.refresh() },
+                    onRefresh = { loader.refreshUser() },
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     if (filtered.isEmpty()) {

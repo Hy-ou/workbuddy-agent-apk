@@ -83,6 +83,37 @@ object KernelInstances {
     fun portOf(pid: Int): Int = list().firstOrNull { it.pid == pid }?.port ?: 0
 
     /**
+     * 本进程直接拉起的子进程 pid（读 `/proc/self/task/<tid>/children`）。
+     *
+     * 这条路**与 `hidepid` 无关**：`children` 是内核为每个 task 维护的列表，读自己的永远可读。
+     * 它解决了 issue #6 里那条真机反馈的两面：
+     *  - Android 10 上 `Process::pid` 反射拿得到；Android 14+（用户那台 Android 17）拿不到，
+     *    反射失败后 pid 文件就永远写不出来；
+     *  - 扫 `/proc` 找孤儿在 hidepid 下没用，但「我自己刚 fork 出来的子进程」一定在这个列表里。
+     */
+    fun childPids(): List<Int> {
+        val base = File("/proc/self/task")
+        val tids = base.list() ?: return emptyList()
+        val out = LinkedHashSet<Int>()
+        for (tid in tids) {
+            val text = runCatching { File(base, "$tid/children").readText() }.getOrNull() ?: continue
+            for (tok in text.split(' ', '\n', '\t')) {
+                val pid = tok.trim().toIntOrNull() ?: continue
+                if (pid > 0) out += pid
+            }
+        }
+        return out.toList()
+    }
+
+    /**
+     * 本进程拉起的子进程里，cmdline 像 DSH 内核的那个（多个时取 pid 最大的，即最新）。
+     * 找不到返回 0。
+     */
+    fun newestKernelChild(): Int = childPids()
+        .filter { pid -> readCmdline(pid)?.let { isKernelCmdline(it) } == true }
+        .maxOrNull() ?: 0
+
+    /**
      * 进程是否还存在。用 `kill(pid, 0)`：
      * - 成功 → 活着；
      * - `EPERM`（进程存在但没权限）→ 也认为活着（root 起的内核属于这种）；
@@ -161,7 +192,7 @@ object KernelInstances {
             runCatching { Thread.sleep(150) }
         }
         val gone = !alive(pid)
-        Log.i(TAG, "结束多余内核 pid=$pid gone=$gone")
+        com.workbuddy2api.panel.util.HostLog.i(TAG, "结束多余内核 pid=$pid gone=$gone")
         return gone
     }
 

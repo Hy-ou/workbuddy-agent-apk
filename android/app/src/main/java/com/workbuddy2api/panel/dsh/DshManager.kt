@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import android.util.Log
 import com.workbuddy2api.panel.util.DeviceEnv
+import com.workbuddy2api.panel.util.HostLog
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -148,7 +149,7 @@ class DshManager private constructor(private val app: Application) {
         val keepPid = currentPid() ?: return
         val stale = KernelInstances.list(excludePid = keepPid)
         if (stale.isEmpty()) return
-        Log.w(
+        HostLog.w(
             TAG,
             "收敛到单实例：保留 pid=$keepPid，清理 ${stale.size} 个多余内核：" +
                 stale.joinToString { "pid=${it.pid} port=${it.port} logs=${it.openSessionLogs}" },
@@ -209,12 +210,12 @@ class DshManager private constructor(private val app: Application) {
         val pidFromFile = runCatching { File(app.filesDir, PID_FILE).readText().trim().toInt() }.getOrNull() ?: 0
         val running = if (skipReuseOnce) {
             skipReuseOnce = false
-            Log.w(TAG, "用户主动重启且旧内核不可结束，本次跳过复用、强制起新进程")
+            HostLog.w(TAG, "用户主动重启且旧内核不可结束，本次跳过复用、强制起新进程")
             null
         } else {
             runCatching { KernelInstances.findRunning(pidFromFile) }.getOrNull()
         }
-        Log.i(
+        HostLog.i(
             TAG,
             "单实例检查：pidFromFile=$pidFromFile 探测到=" +
                 (running?.let { "pid=${it.pid}/port=${it.port}" } ?: "无") +
@@ -371,12 +372,12 @@ class DshManager private constructor(private val app: Application) {
             if (!KernelInstances.kill(reused)) {
                 // 跨 uid（root 手动起的）杀不掉：下次启动别复用，让用户的重启真正生效。
                 skipReuseOnce = true
-                Log.w(TAG, "内核 pid=$reused 结束失败（多半是 root 起的），下次启动将强制起新进程")
+                HostLog.w(TAG, "内核 pid=$reused 结束失败（多半是 root 起的），下次启动将强制起新进程")
             }
         } else if (wasReused && reused == null) {
             // 只知道端口、认不出进程（hidepid 挡住了 pid）→ 同样杀不掉。
             skipReuseOnce = true
-            Log.w(TAG, "复用的内核认不出 pid，无法结束；下次启动将强制起新进程")
+            HostLog.w(TAG, "复用的内核认不出 pid，无法结束；下次启动将强制起新进程")
         }
         runCatching { File(app.filesDir, PID_FILE).delete() }
         _state.value = State.Stopped
@@ -387,6 +388,9 @@ class DshManager private constructor(private val app: Application) {
         Thread.sleep(400)
         return start()
     }
+
+    /** 宿主侧日志（内核单实例 / 键盘避让 / 渲染进程），见 [HostLog]。 */
+    fun hostLogTail(maxLines: Int = 120): String = HostLog.tail(maxLines)
 
     fun logTail(maxLines: Int = 120): String {
         val f = logFile()
@@ -425,10 +429,12 @@ class DshManager private constructor(private val app: Application) {
         if (pid != null) {
             rememberPidFile(pid)
         } else {
-            // 反射拿不到 pid（API 30+ 部分 ROM 已失效，真机实测该文件根本不存在）：
-            // 从 /proc 按 cmdline 找刚拉起的那个。多个时取最大的（最新）。
-            val found = KernelInstances.list().maxByOrNull { it.pid }
-            if (found != null) rememberPidFile(found.pid)
+            // 反射拿不到 pid（API 30+ 部分 ROM 已失效；issue #6 用户实测 Android 17 拿不到、
+            // Android 10 拿得到）：先读 /proc/self/task/<tid>/children —— 这条路与 hidepid 无关，
+            // 本进程刚 fork 出来的子进程一定在里面；再退回扫 /proc 可见进程取最新那个。
+            val found = KernelInstances.newestKernelChild().takeIf { it > 0 }
+                ?: KernelInstances.list().maxByOrNull { it.pid }?.pid
+            if (found != null) rememberPidFile(found) else HostLog.w(TAG, "内核 pid 认不出来，pid 文件本次未写")
         }
     }
 

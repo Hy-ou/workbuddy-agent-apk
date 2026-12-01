@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -19,7 +20,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -162,16 +167,28 @@ private fun WbRoot(startTab: Int, startMode: String) {
         controller.isAppearanceLightNavigationBars = !dark
     }
     WbTheme(darkTheme = dark) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background,
-        ) {
-            val s = session
-            val r = repo
-            if (s != null && r != null && s.configured) {
-                AppShell(vm = vm, session = s, repo = r, initialTab = startTab, initialMode = startMode)
-            } else {
-                ConnectScreen(vm)
+        // 首次打开先讲清楚「开源免费、买了就去退款」，并给出唯一的更新地址：
+        // 这个 APK 可以被二次打包后挂在网盘/闲鱼上收「激活费」，用户手里没别的自证渠道。
+        val ctx = LocalContext.current
+        var showOssNotice by remember { mutableStateOf(!com.workbuddy2api.panel.ui.shell.ossNoticeSeen(ctx)) }
+        Box(Modifier.fillMaxSize()) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background,
+            ) {
+                val s = session
+                val r = repo
+                if (s != null && r != null && s.configured) {
+                    AppShell(vm = vm, session = s, repo = r, initialTab = startTab, initialMode = startMode)
+                } else {
+                    ConnectScreen(vm)
+                }
+            }
+            if (showOssNotice) {
+                com.workbuddy2api.panel.ui.shell.OssNoticeDialog {
+                    com.workbuddy2api.panel.ui.shell.markOssNoticeSeen(ctx)
+                    showOssNotice = false
+                }
             }
         }
     }

@@ -24,6 +24,9 @@ class WbApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // 宿主诊断日志先落地：内核单实例/键盘避让这类「必须事后回看」的事件要写文件，
+        // 只靠 logcat 会被环形缓冲冲掉（issue #6 反馈）。
+        com.workbuddy2api.panel.util.HostLog.init(this)
         runCatching { WebViewDumps.salvage(this) }
         recordExitReasons()
     }

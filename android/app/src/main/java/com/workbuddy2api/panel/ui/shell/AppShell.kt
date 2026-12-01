@@ -1,6 +1,7 @@
 package com.workbuddy2api.panel.ui.shell
 
 import androidx.activity.compose.BackHandler
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -165,9 +166,17 @@ fun AppShell(vm: AppViewModel, session: Session, repo: WbRepository, initialTab:
                 Modifier
                     .fillMaxSize()
                     .padding(bottom = contentBottom)
-                    // API 30+：消费 ime insets；API < 30 恒为 0。
-                    .imePadding()
-                    // API < 30 且窗口没被压缩（沉浸全屏）时自己补上被键盘盖住的高度。
+                    // 两条通道**互斥**，同一时刻只有一条在让位（issue #5 双重避让的根因）：
+                    //   API 30+        → imePadding() 消费 ime insets；
+                    //   API < 30       → 下面那个 padding，由 ImeState 按「屏幕 − 可视帧」量出来。
+                    // 以前两者无条件叠加，Android 10 上就是「补 890 再补 890」，输入区被顶到中上部。
+                    .then(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            Modifier.imePadding()
+                        } else {
+                            Modifier
+                        },
+                    )
                     .padding(bottom = imeExtraBottom),
             ) {
                 when (route) {

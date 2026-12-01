@@ -38,6 +38,7 @@ import com.workbuddy2api.panel.data.WbHttpException
 import com.workbuddy2api.panel.data.WbJson
 import com.workbuddy2api.panel.data.WbRepository
 import com.workbuddy2api.panel.ui.components.ErrorBox
+import com.workbuddy2api.panel.ui.components.WbRefreshIcon
 import com.workbuddy2api.panel.ui.components.LoadingBox
 import com.workbuddy2api.panel.ui.components.LocalSnackbar
 import com.workbuddy2api.panel.ui.components.Mono
@@ -204,16 +205,12 @@ fun ConfigScreen(repo: WbRepository, onBack: () -> Unit) {
             subtitle = envelope?.path?.takeIf { it.isNotBlank() } ?: repo.serverLabel,
             onBack = onBack,
             actions = {
-                IconButton(
-                    onClick = { if (!loader.refreshing) loader.refresh() },
-                    enabled = !loader.refreshing,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Refresh,
-                        contentDescription = "重新加载配置",
-                        tint = colors.ink2,
-                    )
-                }
+                WbRefreshIcon(
+                    refreshing = loader.refreshing,
+                    onClick = { loader.refreshUser() },
+                    contentDescription = "重新加载配置",
+                    tint = colors.ink2,
+                )
             },
         )
 

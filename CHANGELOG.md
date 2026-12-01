@@ -5,6 +5,102 @@
 
 ---
 
+## 3.13.8 — 2026-12-01
+
+### 修复：下拉刷新 / 点击刷新「没反应」（三层根因）
+
+现象：总览、账号、套餐、券码、模型探测、用量、任务中心，下拉松手后没有任何反应，
+顶栏刷新图标点下去也像没点（数据其实常常刷到了，只是屏幕上一像素没变）。
+
+| # | 根因 | 定位 |
+|---|---|---|
+| ① | 手动刷新被静默吞掉 | `Loader.refresh()` 第一句 `if (job?.isActive == true) return`：总览 5s 轮询、`WbApi` 读超时 60s，撞上在飞请求时既不请求也不点亮指示器，最坏连续吞一分钟 |
+| ② | 本地接口太快，指示器一帧没画 | `127.0.0.1:7863` 的 `overview` 常 10ms 返回，`refreshing` 同帧 true→false，`PullToRefreshBox(isRefreshing=false)` 从头到尾没被绘制；数据相等时 state 也不写 |
+| ③ | 下拉回调传了静默刷新 | 套餐/券码/探测/用量/任务的下拉写的是 `refresh(quiet = true)`，`refreshing` 根本不亮，手势一松指示器立刻弹回；任务中心 `refreshAll()` 两个 loader 也都是静默 |
+
+修复：
+
+- `Loader`：手动刷新在飞时 `pendingUser++`，本轮结束立刻补跑；`refreshing` 同步点亮；
+  **最短转圈 400ms**；新增 `refreshUser()` 与 `lastLoadedAtMs`。轮询语义不变（静默、不闪指示器、
+  撞上在飞直接丢弃），不会退回「每 5 秒闪一次」。
+- `WbPullRefresh`：指示器显式配色（surface 底 + accent 圈）——默认取 `primary`/`surfaceContainer`，
+  深色主题下小圈糊在背景里，看着也像「没反应」。
+- 新增 `WbRefreshIcon`：请求在飞时顶栏按钮就地换成 18dp 小转圈，点击立刻有可见变化。
+- 调用点：总览、账号、套餐、券码、探测、用量、任务统一改 `refreshUser()`。
+- 回归锁：`LoaderRefreshTest` 4 条（补跑 / 不叠加 / 最短转圈 / 失败收起指示器）。
+
+---
+
+## 3.13.7 — 2026-12-01
+
+复查 issue #5 / #6 的最新一条用户回复，并补上首发提示。
+
+### 新增：首次打开弹「开源免费 · 请勿付费购买」
+
+- 弹窗出现在连接页之前（不可被「下次再说」绕过）：本程序 MIT 许可、开源免费，作者不收费、
+  也未授权任何第三方代售；**付费**拿到的（激活码/永久会员/代购打包/一对一部署）请立刻找卖家退款，
+  并把订单与聊天记录发给作者举报。
+- 同时给出唯一发布地址 `https://github.com/Hy-ou/workbuddy-agent-apk/releases`。
+- 只弹一次：`wb_notice/oss_notice_v1` 记住已读，升级与重启不再打扰。
+- 实现：`ui/shell/OssNoticeDialog.kt` + `MainActivity.WbRoot` 覆盖层。
+
+### 复查 #5：3.13.6 换的标尺（content view）在真机上同样恒为整屏
+
+用户 3.13.6 日志：`shift=890 contentH=2280 rootH=2280 frameH=1390 visible=true`。
+
+`contentH == rootH` 说明 `android.R.id.content` 也没被压缩 —— 因为 App 自己调了
+`enableEdgeToEdge()`，`adjustResize` 只下发 insets、不压窗口。**「窗口有没有被压缩」这个判据本身失效**。
+
+真正的根因是两套避让同时生效：
+
+- 页面侧：Chromium 默认 `interactive-widget=resizes-visual`，键盘弹起时
+  `window.visualViewport.height` 2280 → 1390；`VH_FIX_JS` 又把 `html/body/#root`
+  钉在 `visualViewport.height` 上 → 页面自己已经让了 890。
+- 宿主侧：又按 `rootH − frameH` 补了 890 的 padding。
+
+修复：**先问页面，再决定宿主补不补**。
+
+| 判据 | 处理 |
+|---|---|
+| `candidate = rootH − frameH` | 键盘盖住多少（窗口真被压时两者相等 → 0） |
+| `pageAvoid = innerHeight − visualViewport.height` | 页面自己让了多少 |
+| `pageAvoid ≥ 60% × candidate` | 宿主补 **0**（页面已处理，避免双重避让） |
+| 否则 | 宿主补 `candidate`（沉浸全屏下 Chromium 拿不到 IME） |
+
+同时把 `imePadding()` 收进 `SDK ≥ 30` 分支，和上面的 padding **互斥**：结构上不可能再叠加。
+`contentH` 退出判断、只留在日志里作证据；`WbIme` 一行给全：
+`shift cand pageAvoid contentH rootH frameH viewH vv inner visible`。
+
+新增 `ui/shell/PageViewport.kt`（弱引用持有 DSH WebView，`evaluateJavascript` 取
+`innerHeight` / `visualViewport.height`，全局布局回调节流 300ms），
+纯函数 `hostBottomShiftPx()` + `ImeShiftTest` 锁住「不叠加」。
+
+### 复查 #6：用户反馈推翻了我对 pid 文件的两条结论
+
+- 用户实测（Android 10，荣耀 KKG-AN00）：`files/dsh-node.pid` **存在且内容正确**，
+  每次与真实内核 pid 对上；我这边 Android 17 上它从来不存在。
+  → `Process::pid` 反射是 **API 相关**的，不是普遍失效。
+- 补一条与时序/权限都无关的兜底：`KernelInstances.childPids()` /
+  `newestKernelChild()` 读 `/proc/self/task/<tid>/children`（读自己的永远可读，与 `hidepid` 无关）。
+  `rememberPid()` 顺序变为：`Process.pid` → `children` → 扫 `/proc` 取最新 → 记一行日志。
+
+### 日志：HostLog 双写（logcat + 文件）
+
+用户反馈「debug 包里 `logcat -d -b all` 里连 `WbDsh` 这个 tag 都没有」。核查：
+3.13.6 的 debug APK 的 `classes13.dex` 确实同时含 `WbDsh` 与「单实例检查」两个常量，
+而 pid 文件（写在这行 `Log.i` 之后）在真机上是对的 —— 那行**执行过**，
+丢的是输出：logcat main 默认 256 KB，debug 包里每条 WebView console 都落一次 `WbDshWeb`，
+一次页面加载就把内核启动那几行冲掉了。
+
+- 新增 `util/HostLog`：`Log.i/w/e` 与 `files/logs/host.log` 双写（512 KB 轮转一个 `.1`）；
+- 内核单实例、键盘避让、渲染进程这些「必须事后回看」的事件全部改走 HostLog；
+- DSH 页「进程日志」面板同时显示 `dsh-web.log` 与 `host.log`。
+
+现场抓日志请**先开流再复现**：`adb logcat -c && adb logcat -s WbDsh WbIme`，
+或直接 `adb shell run-as com.workbuddy2api.panel cat files/logs/host.log`。
+
+---
+
 ## 3.13.6 — 2026-11-30
 
 ### 修复：issue #5 —— 键盘弹出后输入区被推到页面中上部（3.13.5 双重避让）
