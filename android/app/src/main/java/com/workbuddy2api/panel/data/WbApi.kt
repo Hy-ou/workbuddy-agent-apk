@@ -1,21 +1,27 @@
 package com.workbuddy2api.panel.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.Closeable
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /** 带 HTTP 状态的异常：message 已是可直接展示的中文。 */
 class WbHttpException(val status: Int, val body: String, override val message: String) : Exception(message)
@@ -69,20 +75,19 @@ class WbApi(baseUrl: String, private val apiKey: String) : Closeable {
             call.timeout().timeout(timeoutSec, TimeUnit.SECONDS)
         }
         try {
-            call.execute().use { resp ->
-                val text = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    when (resp.code) {
-                        401 -> throw WbHttpException(401, text, "API Key 无效或已变更")
-                        else -> throw WbHttpException(
-                            resp.code,
-                            text,
-                            parseErrorMessage(text) ?: "请求失败（HTTP ${resp.code}）",
-                        )
-                    }
+            val resp = call.awaitResult()
+            if (!resp.successful) {
+                when (resp.code) {
+                    401 -> throw WbHttpException(401, resp.text, "API Key 无效或已变更")
+                    else -> throw WbHttpException(
+                        resp.code,
+                        resp.text,
+                        parseErrorMessage(resp.text)?.let(WbErrors::humanize)
+                            ?: "请求失败（HTTP ${resp.code}）",
+                    )
                 }
-                WbRawResponse(text, resp.headers.toMap())
             }
+            WbRawResponse(resp.text, resp.headers)
         } catch (e: WbHttpException) {
             throw e
         } catch (e: SocketTimeoutException) {
@@ -132,20 +137,19 @@ class WbApi(baseUrl: String, private val apiKey: String) : Closeable {
                 call.timeout().timeout(timeoutSec, TimeUnit.SECONDS)
             }
             try {
-                call.execute().use { resp ->
-                    val text = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) {
-                        when (resp.code) {
-                            401 -> throw WbHttpException(401, text, "API Key 无效或已变更")
-                            else -> throw WbHttpException(
-                                resp.code,
-                                text,
-                                parseErrorMessage(text) ?: "请求失败（HTTP ${resp.code}）",
-                            )
-                        }
+                val resp = call.awaitResult()
+                if (!resp.successful) {
+                    when (resp.code) {
+                        401 -> throw WbHttpException(401, resp.text, "API Key 无效或已变更")
+                        else -> throw WbHttpException(
+                            resp.code,
+                            resp.text,
+                            parseErrorMessage(resp.text)?.let(WbErrors::humanize)
+                                ?: "请求失败（HTTP ${resp.code}）",
+                        )
                     }
-                    text
                 }
+                resp.text
             } catch (e: WbHttpException) {
                 throw e
             } catch (e: SocketTimeoutException) {
@@ -158,6 +162,49 @@ class WbApi(baseUrl: String, private val apiKey: String) : Closeable {
     override fun close() {
         client.dispatcher.executorService.shutdown()
         client.connectionPool.evictAll()
+    }
+
+    /** 已经读完 body、连接已归还的一次响应。 */
+    private class CallResult(
+        val successful: Boolean,
+        val code: Int,
+        val text: String,
+        val headers: Map<String, String>,
+    )
+
+    /**
+     * 可取消的请求。
+     *
+     * OkHttp 的阻塞式 `execute()` 不会被协程取消打断：用户点了「取消」也要等到读超时
+     * （任务中心最坏 180–330 秒）才能回到前台，界面就一直停在「执行中」（issue #9）。
+     * 这里改用 `enqueue` + [suspendCancellableCoroutine]：
+     * - body 在 OkHttp 回调线程读完，不阻塞主线程；
+     * - 协程取消时立刻 `call.cancel()` 断开 socket，阻塞中的读会马上失败，前端随即收掉转圈。
+     */
+    private suspend fun Call.awaitResult(): CallResult = suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation { runCatching { cancel() } }
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (!cont.isCancelled) cont.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                if (cont.isCancelled) {
+                    response.close()
+                    return
+                }
+                val result = try {
+                    response.use { r ->
+                        CallResult(r.isSuccessful, r.code, r.body?.string().orEmpty(), r.headers.toMap())
+                    }
+                } catch (e: IOException) {
+                    // 读 body 期间被取消：不打到调用方，协程本身已经是取消状态。
+                    if (!cont.isCancelled) cont.resumeWithException(e)
+                    return
+                }
+                if (!cont.isCancelled) cont.resume(result)
+            }
+        })
     }
 
     private fun parseErrorMessage(body: String): String? = try {

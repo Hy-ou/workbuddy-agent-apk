@@ -1,6 +1,7 @@
 package com.workbuddy2api.panel.ui.tasks
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -75,14 +77,11 @@ import com.workbuddy2api.panel.ui.theme.LocalWbColors
 import com.workbuddy2api.panel.util.creditsText
 import com.workbuddy2api.panel.util.shortUid
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 
 /** 队列并发选项（服务端支持 1–4，面板只暴露手机端常用的 1–3 档）。 */
 private val CONCURRENCY_OPTIONS = listOf("并发 1", "并发 2", "并发 3")
@@ -112,6 +111,8 @@ private sealed interface PendingConfirm {
  *
  * 所有动作结果统一走 snackbar；长任务（accept_all / auto_all / auto）用按钮禁用 +
  * 「执行中，请稍候…」行内提示，避免重复点击（服务端对同账号动作是互斥的）。
+ * 行内提示自带「取消」（只停前端等待，服务端可能仍在跑）；在飞状态按账号隔离，
+ * 一个账号卡住不会把整屏按钮全灰掉。状态收口一律走 `finally`，失败/取消都不会留下转圈。
  * 屏幕不自建 Scaffold，顶部栏由本屏自带（规范第 6 节）。
  */
 @Composable
@@ -149,7 +150,24 @@ fun TasksScreen(repo: WbRepository) {
 
     var pendingConfirm by remember { mutableStateOf<PendingConfirm?>(null) }
 
-    val anyBusy = busyAccount != null || busyTaskKey != null
+    // 在飞动作的句柄（按账号）：只用于「取消」，在飞状态本身以 busyAccount / busyTaskKey 为准。
+    val actionJobs = remember { mutableStateMapOf<String, Job>() }
+
+    /**
+     * 该账号当前是否有动作在飞（账号级动作或该账号的单任务）。
+     *
+     * 服务端对同一账号的动作是互斥的，但**不同账号之间没有互斥**，所以这里按账号隔离：
+     * 旧实现用全局 `anyBusy`，一个账号卡住就把整屏按钮全灰掉（issue #9 截图里就是这样）。
+     */
+    fun isAccountBusy(uid: String): Boolean =
+        busyAccount == uid || busyTaskKey?.startsWith("$uid|") == true
+
+    /** 取消当前账号的等待：只停前端协程，服务端可能仍在执行，提示用户稍后刷新。 */
+    fun cancelAction(uid: String) {
+        val job = actionJobs.remove(uid) ?: return
+        job.cancel()
+        scope.launch { snackbar.showSnackbar("已取消等待；服务端可能仍在执行，稍后刷新查看结果") }
+    }
 
     // 队列运行中每 3s 静默刷新；running 变 false 时 effect 重启并直接返回，轮询自动停止。
     LaunchedEffect(queueRunning) {
@@ -219,53 +237,65 @@ fun TasksScreen(repo: WbRepository) {
         }
     }
 
-    /** 接受该账号全部未接受任务（服务端分批 + 节流，可能十几秒）。 */
-    fun acceptAll(uid: String) {
-        if (anyBusy) return
+    /**
+     * 跑一个账号级长动作。
+     *
+     * 状态收口一律走 `finally`：失败、超时、用户取消都必须把行内「执行中」清掉 ——
+     * 旧实现把 `busyAccount = null` 写在 `runAction` 之后，协程一旦被取消就永远停在转圈态
+     * （issue #9 的「任务中心卡在执行中」）。
+     *
+     * 用 LAZY 启动是为了先把 Job 放进 [actionJobs]，保证「取消」按钮拿得到句柄。
+     */
+    fun runAccountAction(uid: String, label: String, block: suspend () -> String) {
+        if (isAccountBusy(uid)) return
         busyAccount = uid
-        busyAccountLabel = "全部接受"
-        scope.launch {
-            snackbar.runAction { acceptAllMessage(repo.acceptAllTasks(uid)) }
-            busyAccount = null
-            busyAccountLabel = ""
-            if (expandedUid == uid) tasksReload++
+        busyAccountLabel = label
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                snackbar.runAction(block)
+                if (expandedUid == uid) tasksReload++
+            } finally {
+                busyAccount = null
+                busyAccountLabel = ""
+                actionJobs.remove(uid)
+            }
         }
+        actionJobs[uid] = job
+        job.start()
     }
+
+    /** 跑一个单任务动作（同样按账号隔离，状态收口走 `finally`）。 */
+    fun runTaskAction(uid: String, code: String, block: suspend () -> String) {
+        if (isAccountBusy(uid)) return
+        busyTaskKey = taskKey(uid, code)
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                snackbar.runAction(block)
+                if (expandedUid == uid) tasksReload++
+            } finally {
+                busyTaskKey = null
+                actionJobs.remove(uid)
+            }
+        }
+        actionJobs[uid] = job
+        job.start()
+    }
+
+    /** 接受该账号全部未接受任务（服务端分批 + 节流，可能十几秒）。 */
+    fun acceptAll(uid: String) =
+        runAccountAction(uid, "全部接受") { acceptAllMessage(repo.acceptAllTasks(uid)) }
 
     /** 一键完成该账号全部可自动化任务（服务端最长 5 分钟，超时 504 但仍在后台执行）。 */
-    fun autoAll(uid: String) {
-        if (anyBusy) return
-        busyAccount = uid
-        busyAccountLabel = "一键完成全部"
-        scope.launch {
-            snackbar.runAction { autoAllMessage(repo.autoAllTasks(uid)) }
-            busyAccount = null
-            busyAccountLabel = ""
-            if (expandedUid == uid) tasksReload++
-        }
-    }
+    fun autoAll(uid: String) =
+        runAccountAction(uid, "一键完成全部") { autoAllMessage(repo.autoAllTasks(uid)) }
 
     /** 领取单任务奖励（进度达标才可领）。 */
-    fun claimTask(uid: String, task: TaskItem) {
-        if (anyBusy) return
-        busyTaskKey = taskKey(uid, task.taskCode)
-        scope.launch {
-            snackbar.runAction { claimMessage(repo.claimTask(uid, task.taskCode)) }
-            busyTaskKey = null
-            if (expandedUid == uid) tasksReload++
-        }
-    }
+    fun claimTask(uid: String, task: TaskItem) =
+        runTaskAction(uid, task.taskCode) { claimMessage(repo.claimTask(uid, task.taskCode)) }
 
     /** 自动完成单任务（真实跑一次行为事件，可能十几秒）。 */
-    fun autoTask(uid: String, task: TaskItem) {
-        if (anyBusy) return
-        busyTaskKey = taskKey(uid, task.taskCode)
-        scope.launch {
-            snackbar.runAction { autoTaskMessage(repo.autoTask(uid, task.taskCode)) }
-            busyTaskKey = null
-            if (expandedUid == uid) tasksReload++
-        }
-    }
+    fun autoTask(uid: String, task: TaskItem) =
+        runTaskAction(uid, task.taskCode) { autoTaskMessage(repo.autoTask(uid, task.taskCode)) }
 
     Column(Modifier.fillMaxSize()) {
         WbTopBar(title = "任务中心", subtitle = "自动任务与队列进度") {
@@ -334,7 +364,7 @@ fun TasksScreen(repo: WbRepository) {
                             tasksState = if (tasksUid == uid) tasksState else null,
                             busyLabel = if (busyAccount == uid) busyAccountLabel else null,
                             busyTaskKey = busyTaskKey,
-                            anyBusy = anyBusy,
+                            accountBusy = isAccountBusy(uid),
                             onToggle = {
                                 if (expanded) {
                                     expandedUid = null
@@ -347,6 +377,7 @@ fun TasksScreen(repo: WbRepository) {
                             onAutoAll = {
                                 pendingConfirm = PendingConfirm.AutoAll(uid, account.nickname)
                             },
+                            onCancel = { cancelAction(uid) },
                             onRetry = { tasksReload++ },
                             onClaim = { claimTask(uid, it) },
                             onAutoTask = { autoTask(uid, it) },
@@ -645,7 +676,9 @@ private fun ScanResultCard(scan: ScanResult) {
 
 /**
  * 单个账号的可展开任务卡片：收起时只显示昵称 / UID / 区服，展开后加载任务列表，
- * 并提供「全部接受」「一键完成全部」两个长动作（执行中显示行内进度并禁用按钮）。
+ * 并提供「全部接受」「一键完成全部」两个长动作（执行中显示行内进度 + 取消，并禁用按钮）。
+ *
+ * [accountBusy] 只代表**这个账号**有没有动作在飞；别的账号在跑不影响这里的按钮。
  */
 @Composable
 private fun AccountTasksCard(
@@ -654,10 +687,11 @@ private fun AccountTasksCard(
     tasksState: Loadable<AccountTasks>?,
     busyLabel: String?,
     busyTaskKey: String?,
-    anyBusy: Boolean,
+    accountBusy: Boolean,
     onToggle: () -> Unit,
     onAcceptAll: () -> Unit,
     onAutoAll: () -> Unit,
+    onCancel: () -> Unit,
     onRetry: () -> Unit,
     onClaim: (TaskItem) -> Unit,
     onAutoTask: (TaskItem) -> Unit,
@@ -708,13 +742,13 @@ private fun AccountTasksCard(
                 WbButton(
                     text = "全部接受",
                     onClick = onAcceptAll,
-                    enabled = !anyBusy,
+                    enabled = !accountBusy,
                     modifier = Modifier.weight(1f),
                 )
                 WbButton(
                     text = "一键完成全部",
                     onClick = onAutoAll,
-                    enabled = !anyBusy,
+                    enabled = !accountBusy,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -732,6 +766,16 @@ private fun AccountTasksCard(
                         text = "执行中，请稍候…（$busyLabel 可能需要数分钟）",
                         style = MaterialTheme.typography.bodySmall,
                         color = c.accent,
+                        modifier = Modifier.weight(1f),
+                    )
+                    // 服务端动作没法撤回，这里只停前端的等待，避免用户被一个卡住的请求锁死整屏。
+                    Text(
+                        text = "取消",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = c.accent,
+                        modifier = Modifier
+                            .clickable(onClick = onCancel)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                     )
                 }
             }
@@ -757,7 +801,7 @@ private fun AccountTasksCard(
                             TaskRow(
                                 task = task,
                                 busy = busyTaskKey == taskKey(account.uid, task.taskCode),
-                                anyBusy = anyBusy,
+                                accountBusy = accountBusy,
                                 onClaim = { onClaim(task) },
                                 onAuto = { onAutoTask(task) },
                             )
@@ -774,7 +818,7 @@ private fun AccountTasksCard(
 private fun TaskRow(
     task: TaskItem,
     busy: Boolean,
-    anyBusy: Boolean,
+    accountBusy: Boolean,
     onClaim: () -> Unit,
     onAuto: () -> Unit,
 ) {
@@ -820,13 +864,13 @@ private fun TaskRow(
                 task.claimable -> WbButton(
                     text = "领取",
                     onClick = onClaim,
-                    enabled = !anyBusy,
+                    enabled = !accountBusy,
                     primary = true,
                 )
                 else -> WbButton(
                     text = "一键完成",
                     onClick = onAuto,
-                    enabled = !anyBusy,
+                    enabled = !accountBusy,
                 )
             }
         }
@@ -904,12 +948,6 @@ private fun scanTone(task: TaskItem): Tone = when {
 /** 任务动作的唯一 key（账号 + 任务码），用于行内转圈定位。 */
 private fun taskKey(uid: String, code: String): String = "$uid|$code"
 
-/** 把异常转成可直接展示的中文文案。 */
-private fun errText(e: Throwable): String = when (e) {
-    is WbHttpException -> e.message
-    else -> e.message?.takeIf { it.isNotBlank() } ?: "操作失败，请稍后重试"
-}
-
 /**
  * 统一动作执行壳：跑 [block] 并把结果（或异常文案）弹到 snackbar。
  *
@@ -932,77 +970,3 @@ private suspend fun SnackbarHostState.runAction(block: suspend () -> String) {
         showSnackbar(errText(e))
     }
 }
-
-// ---------------------------------------------------------------------------
-// 响应文案
-// ---------------------------------------------------------------------------
-
-/** `accept_all` 返回 `{ok, accepted, failed[]}`；全部已接受时给明确提示。 */
-private fun acceptAllMessage(res: JsonObject): String {
-    val accepted = res.intOrZero("accepted")
-    val failed = res.arrayOrNull("failed")?.size ?: 0
-    val hint = res.stringOrEmpty("message")
-    return when {
-        accepted == 0 && failed == 0 -> hint.ifBlank { "所有任务均已接受" }
-        failed > 0 -> "已接受 $accepted 个 · 失败 $failed 个，可稍后重试"
-        else -> "已接受 $accepted 个任务"
-    }
-}
-
-/** `auto_all` 返回 `{ok, results:[{task_code,status,message}]}`；按状态汇总条数。 */
-private fun autoAllMessage(res: JsonObject): String {
-    val results = res.arrayOrNull("results")?.mapNotNull { it as? JsonObject }.orEmpty()
-    if (results.isEmpty()) return "没有可自动化的任务"
-    val done = results.count { it.stringOrEmpty("status") == "done" }
-    val skipped = results.count { it.stringOrEmpty("status") == "skipped" }
-    val failed = results.count { it.stringOrEmpty("status") == "error" }
-    return buildString {
-        append("一键完成结束：完成 $done")
-        if (skipped > 0) append(" · 跳过 $skipped")
-        if (failed > 0) append(" · 失败 $failed")
-    }
-}
-
-/** `run_queue` 返回 `{ok, started, total, message}`；未启动时优先用服务端说明。 */
-private fun queueStartMessage(res: QueueStartResult): String = when {
-    res.started -> if (res.total > 0) "已开始执行，共 ${res.total} 项待办" else "已开始执行"
-    res.message.isNotBlank() -> res.message
-    res.error.isNotBlank() -> res.error
-    else -> "没有可执行的待办"
-}
-
-/** `claim` 返回 `{ok, credit, energy, already_claimed}`。 */
-private fun claimMessage(res: ActionResult): String {
-    if (res.alreadyClaimed) return "该奖励此前已领取"
-    val credit = res.credit ?: 0.0
-    val energy = res.energy ?: 0.0
-    val parts = buildList {
-        if (credit > 0) add("+${creditsText(credit)} 分")
-        if (energy > 0) add("+${creditsText(energy)} 能")
-    }
-    return when {
-        parts.isNotEmpty() -> "领取成功：" + parts.joinToString(" / ")
-        res.message.isNotBlank() -> res.message
-        else -> "领取完成"
-    }
-}
-
-/** `auto` 返回 `{ok, message, progress_after, skipped}`。 */
-private fun autoTaskMessage(res: ActionResult): String = when {
-    res.message.isNotBlank() -> res.message
-    res.skipped -> "该任务已完成，无需执行"
-    res.progressAfter.isNotBlank() -> "执行完成（进度 ${res.progressAfter}）"
-    res.ok -> "执行完成"
-    else -> "执行失败"
-}
-
-/** 读取 JSON 字符串字段（非字符串 / 缺失一律空串）。 */
-private fun JsonObject.stringOrEmpty(key: String): String =
-    (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
-
-/** 读取 JSON 整数字段（缺失 / 非数字一律 0）。 */
-private fun JsonObject.intOrZero(key: String): Int =
-    (this[key] as? JsonPrimitive)?.intOrNull ?: 0
-
-/** 读取 JSON 数组字段（非数组一律 null）。 */
-private fun JsonObject.arrayOrNull(key: String): JsonArray? = this[key] as? JsonArray

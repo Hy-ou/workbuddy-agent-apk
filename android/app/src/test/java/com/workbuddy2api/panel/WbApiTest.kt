@@ -4,16 +4,24 @@ import com.workbuddy2api.panel.data.QueueStartResult
 import com.workbuddy2api.panel.data.RemoteWbRepository
 import com.workbuddy2api.panel.data.WbApi
 import com.workbuddy2api.panel.data.WbHttpException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
+import java.net.ServerSocket
+import kotlin.concurrent.thread
 
 class WbApiTest {
 
@@ -128,6 +136,45 @@ class WbApiTest {
         }
     }
 
+    /**
+     * issue #9：上游 401 时网关把整篇 openresty / APISIX 错误页塞进 `error`，
+     * 上屏前必须归一成中文提示，但原始 body 要留着给日志排查。
+     */
+    @Test fun upstreamAuthHtmlIsHumanized() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(502).setBody(
+                "{\"ok\":false,\"error\":\"list tasks: upstream client (http 401): " +
+                    "<html><head><title>401 Authorization Required</title></head>" +
+                    "<body><center><h1>401 Authorization Required</h1></center>" +
+                    "<hr><center>openresty</center></body></html>\"}",
+            ),
+        )
+        try {
+            api().get("accounts/u1/tasks")
+            fail("expected WbHttpException")
+        } catch (e: WbHttpException) {
+            assertEquals(502, e.status)
+            assertEquals("该账号登录态已失效（上游 401），请到「账号」页重新授权", e.message)
+            assertFalse(e.message!!.contains("<"))
+            assertTrue(e.body.contains("<html>"))
+        }
+    }
+
+    /**
+     * issue #9：`accept_all` 返回 200 + 非 JSON（代理错误页 / 被截断的响应）时必须报错，
+     * 不能被解析成空对象、再读成「所有任务均已接受」。
+     */
+    @Test fun acceptAllNonJsonBodyFailsInsteadOfFakeSuccess() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("<html><body>gateway</body></html>"))
+        val repo = RemoteWbRepository(server.url("/").toString(), "k")
+        try {
+            repo.acceptAllTasks("u1")
+            fail("expected WbHttpException")
+        } catch (e: WbHttpException) {
+            assertTrue(e.message!!.contains("非 JSON"))
+        }
+    }
+
     @Test fun plainTextErrorFallsBackToStatus() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(405).setBody("Method Not Allowed"))
         try {
@@ -136,6 +183,35 @@ class WbApiTest {
         } catch (e: WbHttpException) {
             assertEquals(405, e.status)
             assertTrue(e.message!!.contains("405"))
+        }
+    }
+
+    /**
+     * issue #9：点「取消」必须立刻断开在飞请求。
+     *
+     * 旧实现走阻塞的 `call.execute()`，协程取消完全打不断它，只能等读超时（任务中心最坏 180s）。
+     * 这里用一个只接受连接、永远不回响应的假服务器模拟「卡住的上游」，取消必须立刻返回。
+     */
+    @Test fun cancelAbortsInFlightCallPromptly() = runBlocking {
+        ServerSocket(0).use { stalled ->
+            val accepted = CompletableDeferred<Unit>()
+            val acceptor = thread(isDaemon = true, name = "stalled-upstream") {
+                runCatching {
+                    stalled.accept().use { socket ->
+                        accepted.complete(Unit)
+                        // 一直挂到客户端主动断开（取消时 call.cancel() 会关掉这条连接）。
+                        while (socket.getInputStream().read() >= 0) Unit
+                    }
+                }
+            }
+            val api = WbApi("http://127.0.0.1:${stalled.localPort}", "k")
+            val job = launch(Dispatchers.IO) { runCatching { api.get("accounts/u1/tasks", 180) } }
+            withTimeout(5_000) { accepted.await() }
+            val startedAt = System.currentTimeMillis()
+            job.cancelAndJoin()
+            val elapsed = System.currentTimeMillis() - startedAt
+            assertTrue("取消应立即返回，实际 ${elapsed}ms", elapsed < 3_000)
+            acceptor.join(2_000)
         }
     }
 

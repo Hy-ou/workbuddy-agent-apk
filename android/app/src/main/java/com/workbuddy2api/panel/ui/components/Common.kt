@@ -381,6 +381,9 @@ fun ErrorBox(message: String, onRetry: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
             color = c.ink2,
             textAlign = TextAlign.Center,
+            // 上游错误页可能是一整篇 HTML：即便调用方没做归一化，这里也只占几行（issue #9）。
+            maxLines = 8,
+            overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(14.dp))
         WbButton(text = "重试", onClick = onRetry, primary = true)

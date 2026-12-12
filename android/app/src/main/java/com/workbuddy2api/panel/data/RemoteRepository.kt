@@ -4,7 +4,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import java.net.URLEncoder
 
@@ -135,8 +134,21 @@ class RemoteWbRepository(serverUrl: String, apiKey: String) : WbRepository {
 
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
-    private fun parseObject(text: String): JsonObject =
-        runCatching { WbJson.parseToJsonElement(text).jsonObject }.getOrElse { JsonObject(emptyMap()) }
+    /**
+     * 解析 `accept_all` / `auto_all` 的回包。
+     *
+     * 只有「2xx + JSON 对象」才算成功：解析不了就抛 [WbHttpException]，绝不能返回空对象 ——
+     * 否则上层会把 `{}` 读成「所有任务均已接受 / 没有可自动化的任务」，变成假成功
+     * （issue #9：上游 401 时用户反而看到「已接受」）。
+     */
+    private fun parseObject(text: String): JsonObject {
+        val obj = runCatching { WbJson.parseToJsonElement(text) as? JsonObject }.getOrNull()
+        return obj ?: throw WbHttpException(
+            status = -1,
+            body = text.take(200),
+            message = "服务端返回了非 JSON 响应，请稍后重试",
+        )
+    }
 
     private companion object {
         val DISPOSITION_FILENAME = Regex("filename=\"?([^\";]+)\"?")

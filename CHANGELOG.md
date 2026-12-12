@@ -5,6 +5,51 @@
 
 ---
 
+## 3.13.9 — 2026-12-12
+
+### 复核 issue #9：报告里的根因不成立，但截图暴露了三个真缺陷
+
+**先纠正归因**：报告正文写的是 `com.tencent.workbuddy.app 2.12.1`，附的日志是
+`Dio CookieJar` / `xlog` / `WeComSessionKey` / `copilot.tencent.com`——那是另一个 Flutter 包的技术栈；
+截图文件名才是 `com.workbuddy2api.panel`。本仓库没有 token / refreshToken / `AuthRestore` 任何一行，
+`Session` 只有 `serverUrl + apiKey`，不存在「冷启动误判登录过期再清登录态」这条路径。
+
+那条 401 的真实含义：网关用 API Key 鉴权是通的（否则客户端提示的是「API Key 无效或已变更」），
+是**该账号的凭证在上游（WorkBuddy / APISIX）失效**，需要重新授权。
+
+但截图里的三个问题是真的：
+
+| # | 缺陷 | 定位 |
+|---|---|---|
+| ① | 上游 401 的整篇 openresty / APISIX HTML 原样上屏 | `WbApi.parseErrorMessage` 原文透传 → `ErrorBox` |
+| ② | 回包为空 / 非 JSON 时报「所有任务均已接受」 | `acceptAllMessage` 兜底 + `parseObject` 把解析失败变成 `{}` |
+| ③ | 「执行中」卡住；一个账号卡住整屏按钮全灰 | busy 状态写在 `runAction` 之后（取消即丢）、`anyBusy` 是全局的 |
+
+修复：
+
+- 新增 `data/WbErrors.kt`：去 HTML 标签 / 实体 / 压空白；识别上游 `401`/`403` 与
+  `refresh session dead` → 「该账号登录态已失效（上游 401），请到「账号」页重新授权」；
+  其余文本截断 160 字。`WbApi` 两处错误出口统一过一遍，**原始 body 仍保留在
+  `WbHttpException.body`**，日志排查不受影响。
+- 新增 `ui/tasks/TaskMessages.kt`（从 `TasksScreen` 抽出，可单测）：`accept_all` 缺 `accepted`、
+  `auto_all` 缺 `results` 一律报「服务端返回格式异常」，`ok=false` 透出服务端原因；
+  `parseObject` 解析失败改为抛「服务端返回了非 JSON 响应」。
+- `TasksScreen`：长动作统一 `try/finally` 收口（失败 / 超时 / 取消都不留转圈）；
+  在飞状态按账号隔离（`isAccountBusy`），别的账号不受影响；行内新增「取消」。
+- `WbApi`：请求从阻塞 `execute()` 改为 `enqueue` + `suspendCancellableCoroutine`，
+  协程取消时立刻 `call.cancel()` 断开 socket——旧实现取消打不断，只能等 180s 读超时。
+- `ErrorBox` 加 8 行上限，即使调用方没归一化也不会被整篇 HTML 撑爆。
+
+回归锁：`WbErrorsTest` 9 例、`TaskMessagesTest` 11 例、`WbApiTest` +3 例
+（HTML 归一 / 非 JSON 不许假成功 / 取消 72ms 返回），**全量 99 例通过**，`:app:assembleDebug` 通过。
+
+仍建议网关侧（`workbuddy2api`，不在本仓库）跟进：上游 401/403 入口短路、`error` 不再拼接上游
+HTML 全文、账号维度落 `last_err` / `needs_reauth`（客户端 `Account.lastErr` 已可读）。
+
+版本 3.13.9 / versionCode 38。
+
+---
+
 ## 3.13.8 — 2026-12-01
 
 ### 修复：下拉刷新 / 点击刷新「没反应」（三层根因）
