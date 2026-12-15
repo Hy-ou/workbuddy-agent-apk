@@ -31,7 +31,11 @@ object InstalledPlugins {
     }
 
     fun add(context: Context, id: String, packageName: String) {
-        val next = list(context).filterNot { it.packageName == packageName } + Entry(id, packageName)
+        // 安装 spec 可能是 `pkg@1.2.3` / `@scope/name@1.2.3`；登记表只保存裸包名，
+        // 否则启动时按目录核对（dshhome/profiles/web/node_modules/<pkg>）会误删，或 patch 里的 name 变成带版本的非法模块名。
+        val pkg = PluginInstaller.packageNameOf(packageName)
+        val cleanId = PluginInstaller.packageNameOf(id).ifBlank { pkg.substringAfterLast('/') }
+        val next = list(context).filterNot { it.packageName == pkg } + Entry(cleanId, pkg)
         save(context, next)
     }
 
@@ -41,7 +45,8 @@ object InstalledPlugins {
     }
 
     fun remove(context: Context, packageName: String) {
-        save(context, list(context).filterNot { it.packageName == packageName })
+        val pkg = PluginInstaller.packageNameOf(packageName)
+        save(context, list(context).filterNot { it.packageName == pkg })
     }
 
     private fun save(context: Context, items: List<Entry>) {

@@ -21,7 +21,7 @@
 
 | 组件 | 许可 | 说明 |
 |---|---|---|
-| `@deepseek-ai/dsh` 及其依赖包 | MIT | DeepSeek Harness Agent 内核 0.2.1-rc.2 |
+| `@deepseek-ai/dsh` 及其依赖包 | MIT | DeepSeek Harness Agent 内核 0.3.0-rc.2（含 `android/dsh/kernel-patches-0.3.0-rc.2` 中的 Android 兼容补丁） |
 | 第三方 npm 依赖 | 见各包 `LICENSE` | 随内核树保留在 `dshroot/lib/node_modules/**/LICENSE` |
 
 ## 源码与设计参考
@@ -34,4 +34,4 @@
 | [woaiys3/deepseek-harness-android-app](https://github.com/woaiys3/deepseek-harness-android-app) | MIT | Android 运行时打包思路与兼容补丁 |
 
 > 说明：本仓库不包含上述项目的完整源码副本，仅通过构建脚本生成二进制/资产；
-> 内核树不做修改，只替换了 `dshhome/cordis.patch.yml`（应用级配置）。
+> 内核树仅应用 Android 兼容补丁（见 `android/dsh/kernel-patches-0.3.0-rc.2`），并替换 `dshhome/cordis.patch.yml`（应用级配置）；各包原始 LICENSE 随内核树保留。

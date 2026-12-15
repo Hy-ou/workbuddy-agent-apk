@@ -44,7 +44,7 @@
     <img alt="Release" src="https://img.shields.io/github/v/release/Hy-ou/workbuddy-agent-apk?style=for-the-badge&label=RELEASE&labelColor=1E1B4B&color=6366F1&logo=android&logoColor=white" />
   </a>
   <img alt="Platform" src="https://img.shields.io/badge/PLATFORM-Android%208.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" />
-  <img alt="APK size" src="https://img.shields.io/badge/APK-116.9%20MiB-0EA5E9?style=for-the-badge&logo=androidstudio&logoColor=white" />
+  <img alt="APK size" src="https://img.shields.io/badge/APK-102.8%20MiB-0EA5E9?style=for-the-badge&logo=androidstudio&logoColor=white" />
   <img alt="License" src="https://img.shields.io/badge/LICENSE-MIT-22C55E?style=for-the-badge&logo=opensourceinitiative&logoColor=white" />
 </p>
 
@@ -125,7 +125,7 @@ flowchart LR
 │   ├─▶ 内置 Go 网关 libwb2api.so ── /panel/api/* · /v1/* ──▶ 上游账号池
 │   └─▶ 原生助手（SSE）── /v1/chat/completions ──▶ 内置 Go 网关
 ├─ DSH 内核（独立 Node 进程 127.0.0.1:8300+）
-│   └─ WebView 承载完整控制台：会话 / 工具 / 终端 / 浏览器 / 28,138 文件内核树
+│   └─ WebView 承载完整控制台：会话 / 工具 / 终端 / 浏览器 / 16,288 文件内核树
 └─ 虚拟屏 · 无障碍 · Shizuku 特权通道
     └─ 读屏 · 点击 · 输入 · 滚动 · 后台虚拟屏（不影响真机）
 ```
@@ -175,7 +175,7 @@ flowchart LR
 ### DSH 内核（独立进程）
 
 - 内置 Node 运行时（47 MB）与 10 个依赖库，打成 `jniLibs`（Android 10+ 唯一可执行位置）。
-- 内核树（**28,138 个文件**）压缩为 62.7 MB 资产包，首启解压约 3 秒。
+- 内核树（**16,288 个文件**，解压后约 188 MB）压缩为 53.2 MB 资产包，首启解压约 2~3 秒。
 - 以独立进程运行 `dsh web`，解析一次性 token URL，用 WebView 承载完整控制台。
 - 「设置 → 助手引擎」可在**原生助手 / DSH 内核**之间切换，选择持久化。
 - 「设置 → 文件访问」申请 `MANAGE_EXTERNAL_STORAGE`，授权后工作区切到 `/storage/emulated/0/WorkBuddy`。
@@ -248,7 +248,7 @@ flowchart LR
 
 ```bash
 # 从 Release 页面下载对应 APK 后安装
-adb install -r WorkBuddy-3.13.8.apk
+adb install -r WorkBuddy-3.14.0.apk
 ```
 
 首次启动后：自动拉起内置网关（`127.0.0.1:7863`），在「账号」页登录添加账号
@@ -283,22 +283,26 @@ pwsh android/build_gateway.ps1
 #    首次会自动下载官方 payload（154 MB）
 pwsh android/dsh/pack_dsh.ps1
 
+# 2.1) 当前 0.3.0-rc.2 内核：用官方桌面端 0.3.0-rc.2 的 dsh/node_modules 重新生成 payload
+#      （自动应用 android/dsh/kernel-patches-0.3.0-rc.2 的 Android 补丁并裁剪）
+pwsh android/dsh/pack_kernel.ps1 -KernelNodeModules <解压后的 dsh/node_modules 路径>
+
 # 3) 构建 APK（release 用 debug 签名，可直接安装）
 cd android
 ./gradlew testDebugUnitTest lintDebug assembleRelease
 ```
 
-产物：`android/app/build/outputs/apk/release/app-release.apk`（约 117 MiB）。
+产物：`android/app/build/outputs/apk/release/app-release.apk`（约 103 MiB）。
 
 #### 体积构成
 
 | 组成 | 体积 |
 |---|---|
 | Node 运行时 + 依赖库（jniLibs） | 约 90 MB 未压缩（APK 内约 40 MB） |
-| DSH 内核树（`assets/payload-dsh.zip`） | 62.7 MB |
+| DSH 内核树（`assets/payload-dsh.zip`） | 53.2 MB |
 | 其余（Kotlin / Compose / 资源） | 约 5 MB |
 
-首次启动会把内核树解压到 `files/dsh`（约 420 MB 内部存储），后续启动直接复用。
+首次启动会把内核树解压到 `files/dsh`（约 188 MB 内部存储），后续启动直接复用。
 
 ---
 
@@ -307,7 +311,7 @@ cd android
 | 项 | 版本 |
 |---|---|
 | 应用包名 | `com.workbuddy2api.panel` |
-| 应用版本 | **3.13.8**（versionCode 37） |
+| 应用版本 | **3.14.0**（versionCode 39） |
 | minSdk / targetSdk / compileSdk | 24 / 35 / 35 |
 | ABI | `arm64-v8a`、`x86_64` |
 | Kotlin | 2.0.21 |
@@ -315,7 +319,7 @@ cd android
 | Compose | BOM 2024.10.01（Material3 1.3.1） |
 | 协程 / 序列化 | 1.9.0 / 1.7.3 |
 | OkHttp / DataStore | 4.12 / 1.1.1 |
-| DSH 内核 | 0.2.1-rc.2（Node 运行时来自官方 Android payload） |
+| DSH 内核 | 0.3.0-rc.2（Node 26.4.0 运行时来自官方 Android payload） |
 | 内置网关 | workbuddy2api（Go，cgo，`-tags timetzdata`） |
 
 ---
@@ -351,7 +355,9 @@ workbuddy-agent-apk/
     ├── README.md                 ← 应用级详细说明
     ├── AGENT_SPEC.md             ← 助手 / Agent 设计稿
     ├── DESIGN_SPEC.md            ← UI 设计稿
-    ├── dsh/pack_dsh.ps1          ← DSH 打包脚本（含 ELF 补丁器）
+    ├── dsh/pack_dsh.ps1          ← 旧 0.2.1 内核/运行时打包脚本（含 ELF 补丁器）
+    ├── dsh/pack_kernel.ps1       ← 0.3.0-rc.2 内核 payload 打包（裁剪 + Android 补丁）
+    ├── dsh/kernel-patches-0.3.0-rc.2/ ← 内核 Android 补丁 overlay
     ├── dsh/shim.c                ← home/bin 启动器（node/npm/pnpm/工具链/bash）
     ├── dsh/assets/dsh-plugins/   ← 随 APK 落地的 DSH 插件源码（wb-mobile）
     ├── dsh/tests/                ← 插件离线自检（node …selftest.mjs）
@@ -474,7 +480,7 @@ cd android
 
 ## 已知限制
 
-- **体积**：APK 约 117 MiB，首启解压后占用约 420 MB 内部存储（DSH 内核树）。
+- **体积**：APK 约 103 MiB，首启解压后占用约 188 MB 内部存储（DSH 内核树）。
 - **架构**：Node 运行时仅 `arm64-v8a`；`x86_64` 设备只能使用原生助手与网关。
 - **WebView**：部分机型（如测试机的 Chromium 149）`vh/dvh` 解析为 0，已在页面加载后注入修复。
 - **DSH 官方 payload**：内置 `restructure` 包缺 ESM 源文件，已在补丁中禁用 `office-to-pdf` 插件。
@@ -485,13 +491,13 @@ cd android
 
 ## 下载与发布
 
-APK 体积约 117 / 128 MiB（超出 GitHub 单文件 100 MB 限制），因此**不入库**，
+APK 体积约 103 / 114 MiB（超出 GitHub 单文件 100 MB 限制），因此**不入库**，
 作为 [GitHub Releases](https://github.com/Hy-ou/workbuddy-agent-apk/releases) 附件发布；仓库里只保留校验值与发布说明。
 
 | 附件 | 大小 | 说明 |
 |---|---|---|
-| `WorkBuddy-3.13.8.apk` | 116.9 MiB | 正式包，`adb install -r` 即可 |
-| `WorkBuddy-3.13.8-debug.apk` | 127.9 MiB | 调试包（`run-as`、WebView 远程调试） |
+| `WorkBuddy-3.14.0.apk` | 102.8 MiB | 正式包，`adb install -r` 即可 |
+| `WorkBuddy-3.14.0-debug.apk` | 114.0 MiB | 调试包（`run-as`、WebView 远程调试） |
 | `SHA256SUMS` | — | 校验值 |
 
 ```bash
@@ -500,7 +506,7 @@ gh release download -R Hy-ou/workbuddy-agent-apk -p "*.apk"
 # 或浏览器打开 https://github.com/Hy-ou/workbuddy-agent-apk/releases/latest
 
 sha256sum -c SHA256SUMS
-adb install -r WorkBuddy-3.13.8.apk
+adb install -r WorkBuddy-3.14.0.apk
 ```
 
 发布新版本的流程见 [release/README.md](release/README.md)，上传脚本为

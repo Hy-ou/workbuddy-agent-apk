@@ -46,6 +46,14 @@ Shizuku 提权边界、虚拟屏的正确用法（何时用 / 坐标基准 / 结
   不用 `defineTool`。schema 只允许 `type`（单值）/ `properties` / `required` /
   `additionalProperties` / `items` / `enum` / `const` + 注释键（`description` 等），
   不支持 `minimum`、`pattern`、`type: ["x","null"]` 这类写法。
+- **参数自校验**：DSH 0.3.0 的 `ctx.tools.register` 只校验 `output.schema`，和 `defineTool` 不同，
+  它不会替工具校验调用参数。插件在 `apply()` 里用 `withArgumentValidation()` 按声明的
+  `parameters` 校验（对象/字段缺失/类型/enum/多余字段），非法参数返回
+  `invalid arguments: ...`，不再让 `undefined` 或错类型落到 spawn / JSON 序列化里。
+- **不假设 PTC 模式**：0.3.0 按会话的 agent preset 选择根注册表——`ptc` preset 只有 `run_code`，
+  工具要在代码里 `await tools.wb_sh(...)`；`standard` / `minimal` / `chat` 和自定义 preset
+  是原生工具直调（没有 `run_code`，直接 `wb_sh(...)`）。工具描述和环境手册必须同时说明两种
+  调用方式，不要写死“只能在 run_code 里调用”。
 - **桥 token 只在进程内用**：子进程环境会被 harness 的凭据清洗（名字含 `TOKEN` 的一律剔除），
   所以 `WB_BRIDGE_TOKEN` 不要往 shell 里传，直接在本进程 fetch。
 

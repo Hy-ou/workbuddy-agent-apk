@@ -124,6 +124,29 @@ object UserPatches {
         File(kernelDir, ".extracted").delete()
     }
 
+    /** 内核换代：基线记的是旧内核文件哈希，删掉，解压后按新树重算。 */
+    fun resetBaseline(homeDir: File) {
+        File(homeDir, BASELINE).delete()
+    }
+
+    /**
+     * 内核换代：把旧内核抓的补丁整目录旁置留档（`user-patch.bak-<label>`），不丢用户数据。
+     * 返回备份目录；本来就没有补丁时返回 null。
+     */
+    fun retirePatches(homeDir: File, label: String): File? {
+        val out = patchDir(homeDir)
+        if (!out.exists()) return null
+        val safe = label.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "unknown" }
+        val bak = File(homeDir, "$DIR.bak-$safe")
+        if (bak.exists()) bak.deleteRecursively()
+        if (runCatching { out.renameTo(bak) }.getOrDefault(false)) return bak
+        val copied = runCatching {
+            out.copyRecursively(bak, overwrite = true)
+            out.deleteRecursively()
+        }
+        return if (copied.isSuccess) bak else null
+    }
+
     private fun readBaseline(homeDir: File): Map<String, String> {
         val f = File(homeDir, BASELINE)
         if (!f.isFile) return emptyMap()

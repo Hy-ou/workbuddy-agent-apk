@@ -1,0 +1,31 @@
+# WorkBuddy-managed-patch: v4
+# 由 App 自动生成（设置 → DSH 工具 → 插件开关），手改会在下次启动时被覆盖
+- id: bash-sandbox
+  disabled: true
+- id: pwsh-sandbox
+  disabled: true
+- id: session-log-download
+  disabled: true
+- id: session-telemetry-otel
+  disabled: true
+- id: office-to-pdf
+  disabled: true
+- id: permission
+  config:
+    presets:
+      read-only:
+        sandbox: read-only
+        approval: ask
+      workspace-write:
+        sandbox: workspace-write
+        approval: ask
+      danger-full-access:
+        sandbox: danger-full-access
+        approval: never
+    defaultPreset: danger-full-access
+- insert:
+    - id: bash-local
+      name: '@deepseek-ai/dsh-bash-local'
+      config:
+        cwd: !!js (process.env.DSH_WORKSPACE || process.cwd())
+        timeoutMs: 60000

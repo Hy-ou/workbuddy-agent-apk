@@ -1,3 +1,5 @@
+# [Legacy] 本脚本只负责 0.2.1-rc.2 的运行时打包（node/依赖库 → jniLibs；旧内核树 → payload）。
+# 当前 APK 的 0.3.0-rc.2 内核由 android/dsh/pack_kernel.ps1 生成；直接运行本脚本会把内核退回 0.2.1-rc.2。
 # 将 DSH（DeepSeek Harness）内核打包进本 App：
 #   1) 从官方 payload.zip 抽取 node + 运行库，改写 ELF DT_NEEDED（版本号名 -> jniLibs 合法名），
 #      输出到 app/src/main/jniLibs/arm64-v8a/（Android 10+ 只允许从 nativeLibraryDir exec）；

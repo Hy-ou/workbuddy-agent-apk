@@ -44,7 +44,7 @@
     <img alt="Release" src="https://img.shields.io/github/v/release/Hy-ou/workbuddy-agent-apk?style=for-the-badge&label=RELEASE&labelColor=1E1B4B&color=6366F1&logo=android&logoColor=white" />
   </a>
   <img alt="Platform" src="https://img.shields.io/badge/PLATFORM-Android%208.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" />
-  <img alt="APK size" src="https://img.shields.io/badge/APK-116.9%20MiB-0EA5E9?style=for-the-badge&logo=androidstudio&logoColor=white" />
+  <img alt="APK size" src="https://img.shields.io/badge/APK-102.8%20MiB-0EA5E9?style=for-the-badge&logo=androidstudio&logoColor=white" />
   <img alt="License" src="https://img.shields.io/badge/LICENSE-MIT-22C55E?style=for-the-badge&logo=opensourceinitiative&logoColor=white" />
 </p>
 
@@ -125,7 +125,7 @@ flowchart LR
 │   ├─▶ Embedded Go gateway libwb2api.so ── /panel/api/* · /v1/* ──▶ upstream account pool
 │   └─▶ Native assistant (SSE) ── /v1/chat/completions ──▶ embedded Go gateway
 ├─ DSH kernel (standalone Node process 127.0.0.1:8300+)
-│   └─ WebView hosts the full console: sessions / tools / terminal / browser / 28,138-file kernel tree
+│   └─ WebView hosts the full console: sessions / tools / terminal / browser / 16,288-file kernel tree
 └─ Virtual display · accessibility · Shizuku privileged channel
     └─ read screen · tap · type · scroll · background virtual display (phone unaffected)
 ```
@@ -175,7 +175,7 @@ flowchart LR
 ### DSH kernel (separate process)
 
 - Ships a Node runtime (47 MB) plus 10 dependency libraries as `jniLibs` (the only executable location on Android 10+).
-- The kernel tree (**28,138 files**) is compressed into a 62.7 MB asset package and extracted in about 3 seconds on first launch.
+- The kernel tree (**16,288 files**, about 188 MB extracted) is compressed into a 53.2 MB asset package and extracted in about 2-3 seconds on first launch.
 - Runs `dsh web` as a standalone process, parses the one-time token URL, and hosts the full console in a WebView.
 - "Settings → Assistant engine" switches between the **native assistant and the DSH kernel**; the choice is persisted.
 - "Settings → File access" requests `MANAGE_EXTERNAL_STORAGE`; once granted, the workspace moves to `/storage/emulated/0/WorkBuddy`.
@@ -248,7 +248,7 @@ flowchart LR
 
 ```bash
 # Download the matching APK from the Releases page, then install it
-adb install -r WorkBuddy-3.13.8.apk
+adb install -r WorkBuddy-3.14.0.apk
 ```
 
 On first launch the embedded gateway starts automatically (`127.0.0.1:7863`); sign in on the "Accounts" page to add accounts
@@ -285,22 +285,26 @@ pwsh android/build_gateway.ps1
 #    The official payload (154 MB) is downloaded automatically on the first run
 pwsh android/dsh/pack_dsh.ps1
 
+# 2.1) Current 0.3.0-rc.2 kernel: regenerate the payload from the official desktop 0.3.0-rc.2 dsh/node_modules
+#      (applies the Android patches in android/dsh/kernel-patches-0.3.0-rc.2 and prunes dev/platform files)
+pwsh android/dsh/pack_kernel.ps1 -KernelNodeModules <path to extracted dsh/node_modules>
+
 # 3) Build the APK (the release build is signed with the debug key, so it installs directly)
 cd android
 ./gradlew testDebugUnitTest lintDebug assembleRelease
 ```
 
-Output: `android/app/build/outputs/apk/release/app-release.apk` (about 117 MiB).
+Output: `android/app/build/outputs/apk/release/app-release.apk` (about 103 MiB).
 
 #### Size breakdown
 
 | Component | Size |
 |---|---|
 | Node runtime + dependency libraries (jniLibs) | about 90 MB uncompressed (about 40 MB inside the APK) |
-| DSH kernel tree (`assets/payload-dsh.zip`) | 62.7 MB |
+| DSH kernel tree (`assets/payload-dsh.zip`) | 53.2 MB |
 | Everything else (Kotlin / Compose / resources) | about 5 MB |
 
-The first launch extracts the kernel tree into `files/dsh` (about 420 MB of internal storage); later launches reuse it directly.
+The first launch extracts the kernel tree into `files/dsh` (about 188 MB of internal storage); later launches reuse it directly.
 
 ---
 
@@ -309,7 +313,7 @@ The first launch extracts the kernel tree into `files/dsh` (about 420 MB of inte
 | Item | Version |
 |---|---|
 | App package | `com.workbuddy2api.panel` |
-| App version | **3.13.8** (versionCode 37) |
+| App version | **3.14.0** (versionCode 39) |
 | minSdk / targetSdk / compileSdk | 24 / 35 / 35 |
 | ABI | `arm64-v8a`, `x86_64` |
 | Kotlin | 2.0.21 |
@@ -317,7 +321,7 @@ The first launch extracts the kernel tree into `files/dsh` (about 420 MB of inte
 | Compose | BOM 2024.10.01 (Material3 1.3.1) |
 | Coroutines / Serialization | 1.9.0 / 1.7.3 |
 | OkHttp / DataStore | 4.12 / 1.1.1 |
-| DSH kernel | 0.2.1-rc.2 (Node runtime from the official Android payload) |
+| DSH kernel | 0.3.0-rc.2 (Node 26.4.0 runtime from the official Android payload) |
 | Embedded gateway | workbuddy2api (Go, cgo, `-tags timetzdata`) |
 
 ---
@@ -354,7 +358,8 @@ workbuddy-agent-apk/
     ├── README.md                 ← app-level detailed documentation
     ├── AGENT_SPEC.md             ← assistant / agent design spec
     ├── DESIGN_SPEC.md            ← UI design spec
-    ├── dsh/pack_dsh.ps1          ← DSH packing script (includes the ELF patcher)
+    ├── dsh/pack_dsh.ps1          ← legacy 0.2.1 DSH packing script (includes the ELF patcher)
+    ├── dsh/pack_kernel.ps1       ← 0.3.0-rc.2 kernel payload packer (prune + Android patches)
     ├── dsh/shim.c                ← home/bin launcher (node/npm/pnpm/toolchain/bash)
     ├── dsh/assets/dsh-plugins/   ← DSH plugin sources shipped in the APK (wb-mobile)
     ├── dsh/tests/                ← offline plugin self-test (node …selftest.mjs)
@@ -477,7 +482,7 @@ Full changes in [CHANGELOG.md](CHANGELOG.md); per-release notes under [`release/
 
 ## Known limitations
 
-- **Size**: the APK is about 117 MiB and takes about 420 MB of internal storage after the first-launch extraction (DSH kernel tree).
+- **Size**: the APK is about 103 MiB and takes about 188 MB of internal storage after the first-launch extraction (DSH kernel tree).
 - **Architecture**: the Node runtime ships for `arm64-v8a` only; `x86_64` devices get the native assistant and the gateway only.
 - **WebView**: on some devices (the test unit's Chromium 149, for instance) `vh/dvh` resolve to 0; a fix is injected after the page loads.
 - **DSH official payload**: the bundled `restructure` package is missing its ESM sources, so the `office-to-pdf` plugin is disabled in the patch.
@@ -488,13 +493,13 @@ Full changes in [CHANGELOG.md](CHANGELOG.md); per-release notes under [`release/
 
 ## Downloads and releases
 
-The APK is about 117 / 128 MiB (over GitHub's 100 MB per-file limit), so it is **not committed** to the repository and is published as a
+The APK is about 103 / 114 MiB (over GitHub's 100 MB per-file limit), so it is **not committed** to the repository and is published as a
 [GitHub Releases](https://github.com/Hy-ou/workbuddy-agent-apk/releases) asset; the repo keeps only the checksums and the release notes.
 
 | Asset | Size | Notes |
 |---|---|---|
-| `WorkBuddy-3.13.8.apk` | 116.9 MiB | Release build, `adb install -r` is all it takes |
-| `WorkBuddy-3.13.8-debug.apk` | 127.9 MiB | Debug build (`run-as`, WebView remote debugging) |
+| `WorkBuddy-3.14.0.apk` | 102.8 MiB | Release build, `adb install -r` is all it takes |
+| `WorkBuddy-3.14.0-debug.apk` | 114.0 MiB | Debug build (`run-as`, WebView remote debugging) |
 | `SHA256SUMS` | — | Checksums |
 
 ```bash
@@ -503,7 +508,7 @@ gh release download -R Hy-ou/workbuddy-agent-apk -p "*.apk"
 # or open https://github.com/Hy-ou/workbuddy-agent-apk/releases/latest in a browser
 
 sha256sum -c SHA256SUMS
-adb install -r WorkBuddy-3.13.8.apk
+adb install -r WorkBuddy-3.14.0.apk
 ```
 
 The release process is described in [release/README.md](release/README.md); the upload script is

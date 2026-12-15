@@ -119,12 +119,25 @@ object DshPlugins {
         sb.appendLine("      config:")
         sb.appendLine("        cwd: !!js (process.env.DSH_WORKSPACE || process.cwd())")
         sb.appendLine("        timeoutMs: 60000")
-        // 一键安装的社区插件 / 内置 notify 插件：逐个 insert
+        // 一键安装的社区插件 / 内置 notify 插件：逐个 insert。
+        // 0.3.0 起：声明了 `dsh.bundle` 的 bundle 型插件由 profile package.json 的
+        // `dsh.profile.bundles` 加载（见 PluginInstaller.activateBundle），再写 legacy insert 行会重复/错位加载，
+        // 内核也会对 bundle 包报兼容性中止；这里跳过它们并清掉登记表里的过时条目。
+        // 无 package.json 时保留旧行为（仍写 insert）；wb-mobile 这类无 dsh.bundle 的插件照常 insert。
+        val profileDir = PluginInstaller.profileDir(homeDir)
+        val staleIds = ArrayList<String>()
         for (entry in InstalledPlugins.list(context)) {
             if (entry.id.isBlank() || entry.packageName.isBlank()) continue
+            val pkgName = PluginInstaller.packageNameOf(entry.packageName)
+            val manifest = PluginInstaller.readInstalledManifest(profileDir, pkgName)
+            if (manifest != null && PluginInstaller.declaresBundle(manifest)) {
+                staleIds.add(entry.id)
+                continue
+            }
             sb.appendLine("    - id: " + entry.id)
-            sb.appendLine("      name: '" + entry.packageName + "'")
+            sb.appendLine("      name: '" + pkgName + "'")
         }
+        for (id in staleIds) runCatching { InstalledPlugins.removeById(context, id) }
 
         val target = File(homeDir, "dshhome/cordis.patch.yml")
         target.parentFile?.mkdirs()

@@ -251,7 +251,7 @@ private fun DshContent(
             CircularProgressIndicator(Modifier.height(28.dp), strokeWidth = 3.dp, color = wb.accent)
             Spacer(Modifier.height(14.dp))
             Text(
-                "首次启动：解压 DSH 内核（约 28k 个文件，几秒钟）",
+                "首次启动：解压 DSH 内核（约 16k 个文件，几秒钟）",
                 style = MaterialTheme.typography.bodyMedium,
                 color = wb.ink2,
             )
@@ -920,7 +920,12 @@ private const val VH_FIX_JS = """
     }
     if (changed) {
       st.textContent = 'html,body,#root{height:' + H + 'px !important;min-height:' + H + 'px !important}'
-                     + 'html,body{margin:0 !important;overflow:hidden !important}';
+                     + 'html,body{margin:0 !important;overflow:hidden !important}'
+                     // 0.3.0 的设置/插件弹窗在窄屏走 `position:absolute;height:100%` 的
+                     // portal 分支；该机型 WebView 的百分比高度会按 0 解析，弹窗挂载后
+                     // 高度恒为 0（表现为“点设置没反应”）。按 portal 结构钉成视口大小。
+                     + 'body > div[style*="display: contents"] > [role="presentation"]{'
+                     + 'position:fixed !important;inset:0 !important;height:auto !important;width:auto !important}';
       patchAll();
     }
   }

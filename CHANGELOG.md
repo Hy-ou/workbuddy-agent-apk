@@ -5,6 +5,91 @@
 
 ---
 
+## 3.14.0 — 2026-12-14
+
+### DSH 内核 0.2.1-rc.2 → 0.3.0-rc.2
+
+- 内核树来源：官方 0.3.0-rc.2 桌面端 payload（`dsh/node_modules` 完整闭包），按 runtime-only 规则裁剪
+  （去掉 `src/`、docs/tests、`.map`、`.d.ts`、类型包与 win32/darwin 原生二进制），改为 hoisted 布局
+  `dshroot/lib/node_modules/@deepseek-ai/dsh/node_modules/**`。资产包 **53.2 MB / 16,288 文件**
+  （旧 0.2.1-rc.2：62.7 MB / 28,138 文件）；解压后约 188 MB。
+- 重新移植 Android 兼容补丁（`android/dsh/kernel-patches-0.3.0-rc.2/`，10 个文件）：
+  - `dsh-bash-local` 增加 `sandboxMode` getter（返回 `workspace-write`），使 `permission` 预设能在无 bwrap 的 Android 上激活；
+  - `node-addon-system/flock.js` 在 Android/无原生绑定时退回 no-op 锁；`node-addon-require-builtin` 原生优先、失败退回 `--expose-internals`；
+  - `dsh-ptc-runtime-node` worker 在 Android 下保留 `LD_LIBRARY_PATH` / `OPENSSL_CONF`；
+  - `dsh-util-file-operations` 新建文件硬链接失败时退化为「探测目标不存在 + rename」；
+  - `dsh-session-persistence-jsonl` / `dsh-storage-json` 目录 fsync 忽略 EINVAL/ENOTSUP/EOPNOTSUPP，会话独占发布与 materialize 增加硬链接失败回退；
+  - `dsh-attachment-local` 使用纯 JS `sharp-shim.js`，两处不可变对象发布增加 copyFile 回退，`encode()` 以实际 `info.mediaType` 为准；
+  - `dsh-util-ripgrep` 在 Android 下优先使用 node 同目录 bundled `rg`。
+- 宿主升级逻辑（`DshManager.kt` / `UserPatches.kt`）：
+  - 从 payload `PAYLOAD-MANIFEST.json` 读取 `kernel` 版本（按 APK `lastUpdateTime` 缓存，进程内再缓存）；
+  - 新增 `kernel/.kernel-version` 标记；版本变化时只删除并重建 `dshroot/` 与 `bin/`，`dshhome` 下的 profile、凭证、会话保持不动；
+  - 旧 `user-patch/` 旁置为 `user-patch.bak-<旧版本>`、删除旧 `.baseline.tsv`，避免 0.2.x 补丁回放到新内核；
+  - 解压支持 `ALL/KERNEL/HOME` 三种范围；标记在解压前删除、成功后写入，避免「标记在、树不全」；
+  - payload 内 `dshhome` 出厂 profile 模板更新为 0.3.0 格式（去掉 `patchReload` 与旧 `settings.yaml`）。
+- 验证：
+  - 本地：新 payload 在 Windows 以 Node **26.4.0**（与 APK 内 `libdshnode.so` 同版本）和 24.22.3
+    分别冷启动 `dsh web`，HTTP 200；新 profile、旧 dshhome、带 `wb-mobile` 插入行三种场景均 0 条核心插件 warning；
+    `node --check` 10/10、Kotlin 编译通过、JVM 单测通过；release/debug APK 构建成功，APK 内 payload SHA-256 与源资产一致。
+  - 真机（Xiaomi M332BF / Android 17 / arm64-v8a）：从已装 3.13.8（versionCode 37）覆盖安装 3.14.0 成功；
+    首启 `host.log` 记录内核版本变化并重建内核树（`.kernel-version=0.3.0-rc.2`，`entries=13551`，
+    `dsh/package.json` 版本 0.3.0-rc.2）；`dsh-home/.extracted` 保持旧值 `entries=29802`，sessions/凭证/profile 保留，
+    `.baseline.tsv` 按新树重建（2.2MB）。内核 `libdshnode.so` 正常启动并打印端口 8300 token URL，WebView 控制台
+    （0.3.0 欢迎页与旧会话页面）正常渲染；顶栏“重启”后新 pid 启动、不再重复解压，已有会话历史可见。
+    首次重建内核树到外置 FUSE 存储约 1 分钟（MediaProvider 扫描导致），后续启动秒级。
+- 已知限制：真机未做完整对话/工具调用回归；终端 PTY 暂不可用（新 `dsh-subprocess-local` 依赖无 Android 产物的
+  `node-pty`）；payload 未内置 `rg` 二进制；按需求未处理第三方/内置插件兼容性——真机上旧 `dshmarket`、`dsh-free-search`
+  被内核跳过/禁用，`dsh-purge-community` 未在已验证清单内且其 `unrestricted` agent preset 在 0.3.0-rc.2 下无法解析
+  （一次 `new session failed: Unknown agent preset: unrestricted`），其自身硬链接也 EACCES；
+  `llm-deepseek-api-key` 模型列表返回 401（本机凭证/网络），内核回退内置目录。
+- APK：`WorkBuddy-3.14.0.apk` 102.8 MiB / `WorkBuddy-3.14.0-debug.apk` 114.0 MiB；版本 3.14.0 / versionCode 39。
+
+---
+
+## 3.14.0 修订 — 2026-12-14（真机回归修复）
+
+在初版 3.14.0（DSH 0.3.0-rc.2）真机回归中，发现并修复了 4 类升级回归：
+
+- **新建会话失败**：旧 `dsh-purge-community` 的 `unrestricted`/`redteam` preset 仍引用
+  `@deepseek-ai/dsh-tool-subagent-control/list-agents`；0.3.0 把该导出合并进主入口后，
+  preset 激活报 `ERR_PACKAGE_PATH_NOT_EXPORTED`，`unrestricted` 注册回滚，新建会话报
+  `agent-preset/not-found`。新增 `KernelCompat.applyPresetMigration()`，启动时扫描
+  `.agent-presets/**` 与 `dsh-purge-community/presets/**`，删除失效条目并保留 `.pre-0.3.0.bak`。
+- **开始对话 Connection error**：用户配置的本地网关 baseURL 是 `http:127.0.0.1:7863/v1`，
+  而网关实际监听 7864。新增 `KernelCompat.syncGatewayBaseUrl()`，按
+  `files/gateway/config.json` 的 `listen` 端口同步 profile 中 7863–7872 的 baseURL。
+- **打开设置空白/无反应**：0.3.0 设置在窄屏使用 portal + `position:absolute;height:100%`；
+  该机型 WebView 把百分比高度解析成 0，设置面板高度恒为 0。扩展 `VH_FIX_JS`，把
+  `body > div[display:contents] > [role=presentation]` 的 overlay 钉成 `position:fixed;inset:0`。
+- **下载插件全部失败**：profile 的 `dsh-purge-community` 依赖是可变 GitHub `latest` tarball；
+  pnpm 10.34.7 在已有 node_modules 时抛 `ERR_PNPM_MISSING_TARBALL_INTEGRITY`，内置 Plugins 和
+  宿主社区插件安装都被阻塞。新增 `KernelCompat.repairMutableTarballDeps()`，把已装包 vendor 成
+  `profile/vendor/<name>-<version>.tgz`、依赖改为 `file:`、删除旧 `pnpm-lock.yaml` 让 pnpm 重建。
+- **宿主插件安装/卸载**：`PluginInstaller` 支持 `pkg@version`，按 `dsh.bundle` 自动维护
+  `dsh.profile.bundles`；`DshPlugins` 对 bundle 插件不再写 legacy insert 行；`InstalledPlugins`
+  归一化裸包名；`CommunityPlugins` 更新为 0.3.0 兼容版本（含 `dshmarket@1.88.2`、
+  `dsh-free-search@1.2.0`、`dsh-rewind-plugin@0.28.0` 等）。
+- **wb-mobile 1.1.0 → 1.1.1**：修正“只能 run_code”的 PTC 文案（0.3.0 按 preset 选注册表）、
+  补充 7 个工具的参数校验、修正 `wb_shizuku` 默认超时；真机实测 `wb_env`/`wb_sh`/`wb_notify`/
+  `wb_vdisplay status`/`wb_vscreen` 正常，`wb_shizuku`/`wb_vinput` 返回预期 Shizuku 未授权错误。
+
+真机回归（Xiaomi M332BF / Android 17 / arm64-v8a，release 包）：
+
+- 新建会话进入 0.3.0 欢迎页，显示「无限制模式」；发送「只回复 BUILD_OK」「RELEASE_OK」均由
+  本地网关正常回复，无 preset / Connection error。
+- 账号菜单 → 设置正常弹出（CSS 修复后 dialog 高度 652px）。
+- 内置 Plugins 安装并启用 `dsh-rewind-plugin@0.28.0`，会话出现「回退到此消息」；卸载后
+  dependency 与 bundles 同步移除。
+- 宿主社区插件升级 `dsh-free-search@1.2.0`、`dshmarket@1.88.2` 成功；内核不再跳过，
+  侧边栏出现「插件市场」「免费搜索」。
+- 启动迁移日志确认：1 个 tarball 依赖 vendoring、4 个 preset 文件修复、baseURL 7863→7864。
+- 已知限制：终端 PTY 不可用（无 Android `node-pty`）；payload 未内置 `rg`；
+  `dsh-purge-community` 仍提示「未在已验证清单」但可加载；模型列表 401 为上游凭证问题。
+- APK：`WorkBuddy-3.14.0.apk` 102.8 MiB `9C83DC27…050B` /
+  `WorkBuddy-3.14.0-debug.apk` 114.0 MiB `1570E983…2076`（与初版同版本号，直接覆盖安装）。
+
+---
+
 ## 3.13.9 — 2026-12-12
 
 ### 复核 issue #9：报告里的根因不成立，但截图暴露了三个真缺陷

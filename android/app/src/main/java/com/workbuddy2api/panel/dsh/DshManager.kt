@@ -28,7 +28,7 @@ import java.util.regex.Pattern
  * 架构：
  *  - node 二进制与其依赖库随 APK 打包进 jniLibs（libdshnode.so 等，Android 10+ 唯一合法 exec 位）；
  *  - 内核树（dshroot/dshhome/bin/runtime-etc）在 assets/payload-dsh.zip，首次启动解压到
- *    filesDir/dsh（约 28k 个文件、2~3 秒）；
+ *    filesDir/dsh（0.3.0 起约 16k 个文件）；
  *  - 以独立进程运行 
 ode bin.js web --host 127.0.0.1 --port P --no-open`，
  *    从进程输出解析一次性 token URL 供 WebView 使用；
@@ -41,6 +41,13 @@ class DshManager private constructor(private val app: Application) {
         private const val PORT_START = 8300
         private const val PORT_TRIES = 10
         private const val EXTRACTED_MARK = ".extracted"
+        /** 已装内核版本标记（写在 kernel 根）；payload 换代时据此重建内核树。 */
+        private const val KERNEL_VERSION_FILE = ".kernel-version"
+        /** 读不到 payload 清单时的兜底版本，随内置 payload 一起改。 */
+        private const val KERNEL_FALLBACK_VERSION = "0.3.0-rc.2"
+        private const val PAYLOAD_MANIFEST = "PAYLOAD-MANIFEST.json"
+        private const val KEY_PAYLOAD_STAMP = "payload_update_time"
+        private const val KEY_PAYLOAD_VERSION = "payload_kernel_version"
         private const val PID_FILE = "dsh-node.pid"
         private val TOKEN_URL = Pattern.compile("http://127\\.0\\.0\\.1:\\d+/\\?token=[A-Za-z0-9_\\-]+")
 
@@ -85,6 +92,9 @@ class DshManager private constructor(private val app: Application) {
      * 表现为「点了重启没反应」。
      */
     @Volatile private var skipReuseOnce = false
+
+    /** payload 期望的内核版本（进程内只算一次；跨进程按 APK 更新时间缓存）。 */
+    @Volatile private var payloadKernelVersion: String? = null
 
     /**
      * 只读内核树（dshroot / bin）根目录。
@@ -234,6 +244,9 @@ class DshManager private constructor(private val app: Application) {
         val kernel = kernelDir()
         val home = homeDir()
         ensureLayout(kernel, home)
+        // 旧 profile 里可变 GitHub tarball 依赖会让 pnpm 报 MISSING_TARBALL_INTEGRITY，
+        // 导致 Plugins 页/宿主社区插件安装全部失败；启动时做一次 vendoring 修复。
+        runCatching { KernelCompat.repairMutableTarballDeps(home) }
         // 宿主回环桥（插件发通知等）；失败不影响内核启动
         runCatching { LocalBridge.start(app) }
         // 内核命令 notify（走回环桥发通知）；清掉旧版本尝试过的插件登记
@@ -259,6 +272,11 @@ class DshManager private constructor(private val app: Application) {
                 .forEach { InstalledPlugins.remove(app, it.packageName) }
         }
         syncManagedPatch(home)
+        // 0.3.0 内核兼容兜底：旧 dsh-purge preset 里失效的 list-agents 行会让
+        // `unrestricted` 注册失败、新建会话直接报 agent-preset/not-found；同时把
+        // DSH 的本地网关 baseURL 对齐到实际端口，避免网关端口顺延后对话 Connection error。
+        runCatching { KernelCompat.apply(home, expectedKernelVersion()) }
+        runCatching { KernelCompat.syncGatewayBaseUrl(app, home) }
         val replayed = runCatching { UserPatches.replay(kernel, home) }.getOrDefault(0)
         val node = File(app.applicationInfo.nativeLibraryDir, "libdshnode.so")
         val binjs = File(kernel, "dshroot/lib/node_modules/@deepseek-ai/dsh/lib/bin.js")
@@ -661,16 +679,74 @@ class DshManager private constructor(private val app: Application) {
         runCatching { DshPlugins.writePatch(app, home) }
     }
 
+    /** 解压范围：全量 / 只内核树（dshroot + bin）/ 只用户态（其余，含根清单）。 */
+    private enum class ExtractScope { ALL, KERNEL, HOME }
+
+    /** 已记录的内核版本；没有标记（首装，或 0.3 之前的老装）返回空串。 */
+    private fun recordedKernelVersion(kernel: File): String =
+        runCatching {
+            File(kernel, KERNEL_VERSION_FILE).takeIf { it.isFile }?.readText()?.trim()
+        }.getOrNull().orEmpty()
+
+    /** payload 里登记的内核版本（读不到返回空串）。顺序跳条目会把前置条目解压一遍，所以只在上层缓存后调用。 */
+    private fun readPayloadKernelVersion(): String = runCatching {
+        java.util.zip.ZipInputStream(app.assets.open("payload-dsh.zip")).use { zin ->
+            while (true) {
+                val e = zin.nextEntry ?: break
+                if (!e.isDirectory && e.name.equals(PAYLOAD_MANIFEST, ignoreCase = true)) {
+                    return@use runCatching {
+                        org.json.JSONObject(zin.readBytes().toString(Charsets.UTF_8))
+                            .optString("kernel").trim()
+                    }.getOrDefault("")
+                }
+                zin.closeEntry()
+            }
+            ""
+        }
+    }.getOrDefault("")
+
+    /**
+     * 本 App 内置 payload 的内核版本（`PAYLOAD-MANIFEST.json` 的 `kernel`）。
+     *
+     * 读 zip 要把清单之前的所有条目过一遍（清单在最后），耗时不可忽略，
+     * 所以按「APK 更新时间」缓存：一次安装/更新只读一次；读不到退回 [KERNEL_FALLBACK_VERSION]。
+     */
+    private fun expectedKernelVersion(): String {
+        payloadKernelVersion?.let { return it }
+        val prefs = statePrefs()
+        val stamp = runCatching {
+            app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
+        }.getOrDefault(-1L)
+        val cached = prefs.getString(KEY_PAYLOAD_VERSION, null)
+        if (!cached.isNullOrBlank() && stamp != -1L && prefs.getLong(KEY_PAYLOAD_STAMP, -1L) == stamp) {
+            payloadKernelVersion = cached
+            return cached
+        }
+        val version = readPayloadKernelVersion().ifBlank { KERNEL_FALLBACK_VERSION }
+        if (stamp != -1L) {
+            prefs.edit().putString(KEY_PAYLOAD_VERSION, version).putLong(KEY_PAYLOAD_STAMP, stamp).apply()
+        }
+        payloadKernelVersion = version
+        return version
+    }
+
     /**
      * 解压内置 payload，按内容分流：
-     * dshroot/ 与 bin/ 进只读内核树（可能在外置存储），其余（dshhome/runtime/etc）进内部 home。
+     * dshroot/ 与 bin/ 进只读内核树（可能在外置存储），其余（dshhome/runtime/pnpm10/根清单）进内部 home。
+     *
+     * [scope] 指定只写哪一侧：内核换版时只解压内核侧，绝不覆盖 home 里的用户数据（dshhome 的
+     * profile / 凭证 / 会话，以及 pnpm/npm 运行时）。
      */
-    private fun extractPayload(kernel: File, home: File): Int {
+    private fun extractPayload(kernel: File, home: File, scope: ExtractScope = ExtractScope.ALL): Int {
         var n = 0
         java.util.zip.ZipInputStream(app.assets.open("payload-dsh.zip")).use { zin ->
             while (true) {
                 val e = zin.nextEntry ?: break
                 val isKernel = e.name.startsWith("dshroot/") || e.name.startsWith("bin/")
+                // 根清单很小，任何 scope 都同步一份到 home（诊断与迁移判断用）
+                val isManifest = e.name.equals(PAYLOAD_MANIFEST, ignoreCase = true)
+                if (scope == ExtractScope.KERNEL && !isKernel && !isManifest) { zin.closeEntry(); continue }
+                if (scope == ExtractScope.HOME && isKernel) { zin.closeEntry(); continue }
                 val base = if (isKernel) kernel else home
                 val f = File(base, e.name)
                 val clean = f.canonicalPath.startsWith(base.canonicalPath)
@@ -710,10 +786,11 @@ class DshManager private constructor(private val app: Application) {
         }
     }
 
-    /** 确保内核树/用户态目录就位：拆分迁移旧合并树、清掉残留、缺文件则解压。 */
+    /** 确保内核树/用户态目录就位：拆分迁移旧合并树、清掉残留、内核换版重建、缺文件则解压。 */
     private fun ensureLayout(kernel: File, home: File) {
         val kernelMark = File(kernel, EXTRACTED_MARK)
         val homeMark = File(home, EXTRACTED_MARK)
+        val expectedVersion = expectedKernelVersion()
 
         // 1) 旧版「合并树」filesDir/dsh → 拆分到 kernel/home
         val legacy = File(app.filesDir, "dsh")
@@ -744,12 +821,52 @@ class DshManager private constructor(private val app: Application) {
             }
         }
 
-        // 4) 仍缺文件 → 按需解压（dshroot/bin → kernel，其余 → home）
-        if (!kernelMark.isFile || !homeMark.isFile) {
+        // 3.5) 内核换代（如 0.2.1-rc.2 → 0.3.0-rc.2）：payload 换了内核，旧树整体作废。
+        //   - 只重建内核树（dshroot/bin）；dshhome 里的 profile/凭证/会话、pnpm/npm 运行时一律不动；
+        //   - 用户补丁是针对旧内核文件抓的 diff → 整目录旁置留档（不删），免得盖到新内核上；
+        //   - 基线（.baseline.tsv）记的是旧内核文件哈希 → 删掉，解压后按新树重算。
+        val recordedVersion = recordedKernelVersion(kernel)
+        if (recordedVersion != expectedVersion) {
             _state.value = State.Extracting(0)
-            val n = extractPayload(kernel, home)
-            kernelMark.writeText("entries=$n")
-            homeMark.writeText("entries=$n")
+            HostLog.w(
+                TAG,
+                "内核版本变化：已装='${recordedVersion.ifBlank { "未知" }}' payload='$expectedVersion' → 重建内核树",
+            )
+            runCatching { File(kernel, "dshroot").deleteRecursively() }
+            runCatching { File(kernel, "bin").deleteRecursively() }
+            // 标记和版本号先删：中途被杀时下次仍会重新解压（不能留「标记在、树不全」）
+            kernelMark.delete()
+            File(kernel, KERNEL_VERSION_FILE).delete()
+            val retired = runCatching {
+                UserPatches.retirePatches(home, recordedVersion.ifBlank { "unknown" })
+            }.getOrNull()
+            if (retired != null) HostLog.w(TAG, "旧内核的用户补丁已旁置为 ${retired.name}")
+            runCatching { UserPatches.resetBaseline(home) }
+        }
+
+        // 4) 仍缺文件 → 按需解压（dshroot/bin → kernel，其余 → home）
+        val needKernel = !kernelMark.isFile
+        val needHome = !homeMark.isFile
+        if (needKernel || needHome) {
+            // 内核换版（home 已就位）只解压内核侧：绝不把 payload 的 dshhome 盖到用户数据上
+            val scope = when {
+                needKernel && needHome -> ExtractScope.ALL
+                needKernel -> ExtractScope.KERNEL
+                else -> ExtractScope.HOME
+            }
+            // 只删本次要重建那一侧的标记：解压被中断下次还会重来；另一侧完好，不能误删，
+            // 否则下一次启动会误判该侧缺失、把另一侧再解压一遍（内核与 home 标记来回丢失）。
+            if (scope != ExtractScope.HOME) kernelMark.delete()
+            if (scope != ExtractScope.KERNEL) homeMark.delete()
+            _state.value = State.Extracting(0)
+            val n = extractPayload(kernel, home, scope)
+            val note = "entries=$n kernel=$expectedVersion"
+            if (scope != ExtractScope.HOME) kernelMark.writeText(note)
+            if (scope != ExtractScope.KERNEL) homeMark.writeText(note)
+        }
+        // 内核树完整才落版本号；写标记与写版本之间被杀时下次按「版本不符」重新解压（幂等）
+        if (kernelMark.isFile && recordedKernelVersion(kernel) != expectedVersion) {
+            runCatching { File(kernel, KERNEL_VERSION_FILE).writeText(expectedVersion) }
         }
         ensureExtraPayload(home)
 

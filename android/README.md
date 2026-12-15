@@ -130,6 +130,22 @@ cd android && gradle test
 
 ## 变更记录
 
+- **3.14.0（2026-12-14）**：DSH 内核升级到 **0.3.0-rc.2**（0.2.1-rc.2 → 0.3.0-rc.2）。
+  内核树改为 hoisted 布局并只保留运行期文件，资产包 53.2MB / 解压后约 188MB / 16,288 文件；
+  重新移植 Android 兼容补丁（flock 空锁、require-builtin JS 回退、ptc worker 环境、
+  硬链接回退、目录 fsync 尽力而为、sharp 纯 JS 替身、bash sandboxMode getter 等，见
+  `dsh/kernel-patches-0.3.0-rc.2/`）。宿主按 `PAYLOAD-MANIFEST.json` 的 kernel 版本重建内核树，
+  保留 dshhome 会话/凭证，旧「我的补丁」旁置留档。终端 PTY 暂不可用（node-pty 无 Android 产物）。
+  版本 3.14.0 / versionCode 39。
+- **3.14.0 修订（2026-12-14 真机回归）**：修复 0.3.0 升级后的四类回归——旧 dsh-purge preset
+  引用已移除的 `list-agents` 导出导致新建会话 `agent-preset/not-found`；本地网关端口顺延后
+  baseURL 仍指 7863 导致 `Connection error`；窄屏设置弹窗 portal 高度被 WebView 解析为 0；
+  可变 GitHub tarball 依赖让 pnpm 报 `MISSING_TARBALL_INTEGRITY`、插件安装全失败。
+  新增 `KernelCompat.kt` 在启动时做 preset 迁移、baseURL 同步、tarball vendoring 与 lockfile 清理；
+  `VH_FIX_JS` 增加弹窗 overlay 修复；宿主插件安装器支持 `pkg@version` 并同步
+  `dsh.profile.bundles`，社区插件目录更新到 0.3.0 兼容版本；wb-mobile 升级 1.1.1。
+  真机验证新建会话/发送消息/设置/插件安装卸载/wb 工具全部通过。版本仍为 3.14.0 / versionCode 39。
+
 - **3.13.3（2026-11-11）**：DSH 布局改为两种选择。默认标准布局（保留 DSH 顶栏、App 底部 6 Tab
   与系统状态栏，和以前一样）；点 DSH 顶栏的「全屏使用」进入沉浸全屏（隐藏顶栏/底部导航/系统栏，
   页面顶到 y=0），「退出全屏」浮层返回标准布局。`dshImmersive` 默认改为 `false`，删除切到
@@ -236,9 +252,10 @@ cd android && gradle test
   - Node 47MB + 10 个依赖库打进 `jniLibs`（Android 10+ 唯一可执行位置），
     ELF 的 DT_NEEDED / DT_VERNEED / DT_SONAME 做了版本号名改写
     （`libcrypto.so.3` → `libcrypto_3.so` 等，bionic 要求 soname 一致）；
-  - 内核树（28k 文件）打包为 `assets/payload-dsh.zip`（62.7MB，剔除 python/npm/git
-    与官方自研插件），首启解压约 3 秒；
-  - 打包/补丁工具：[dsh/pack_dsh.ps1](dsh/pack_dsh.ps1)。
+  - 内核树（3.14.0 起：0.3.0-rc.2，16,288 文件 / 53.2MB 资产包 / 解压约 188MB；3.0.0 时代为
+    0.2.1-rc.2 的 28k 文件 / 62.7MB）打包为 `assets/payload-dsh.zip`，首启解压约 2~3 秒；
+  - 打包/补丁工具：[dsh/pack_dsh.ps1](dsh/pack_dsh.ps1)；0.3.0-rc.2 内核补丁见
+    `dsh/kernel-patches-0.3.0-rc.2/`。
 
 - **3.1.0（2026-10-20）**：DSH 控制台可用性修复。
   - **WebView 按钮点不动**：该机 WebView（Chromium 149）里 `vh/dvh` 单位恒为 0

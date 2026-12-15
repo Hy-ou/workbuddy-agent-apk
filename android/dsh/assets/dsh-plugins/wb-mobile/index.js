@@ -63,10 +63,87 @@ function errText(error) {
   return message;
 }
 
-function clampTimeout(value) {
+function clampTimeout(value, fallback = DEFAULT_TIMEOUT_MS, max = MAX_TIMEOUT_MS) {
   const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) return DEFAULT_TIMEOUT_MS;
-  return Math.min(Math.max(Math.round(n), 1000), MAX_TIMEOUT_MS);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(Math.max(Math.round(n), 1000), max);
+}
+
+/**
+ * 0.3.0 的原始 ctx.tools.register 不再替工具校验参数（只有 defineTool 会）。
+ * 这里按工具自己声明的 parameters（受限 JSON Schema 子集）做一次校验，
+ * 让非法参数得到清晰的错误，而不是在 spawn / JSON 序列化里炸出内部异常。
+ */
+function checkArgs(schema, value, path, violations) {
+  if (!schema || typeof schema !== "object") return;
+  const where = path.length > 0 ? path : "arguments";
+  if (Array.isArray(schema.enum) && !schema.enum.includes(value)) {
+    violations.push(where + " must be one of " + schema.enum.map(function (v) { return JSON.stringify(v); }).join("/"));
+    return;
+  }
+  if (schema.type === "object") {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      violations.push(where + " must be an object");
+      return;
+    }
+    const props = schema.properties || {};
+    const required = schema.required || [];
+    for (let i = 0; i < required.length; i++) {
+      const name = required[i];
+      if (!Object.prototype.hasOwnProperty.call(value, name) || value[name] === undefined) {
+        violations.push("missing required property \"" + (path.length > 0 ? path + "." + name : name) + "\"");
+      }
+    }
+    const keys = Object.keys(value);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      const childPath = path.length > 0 ? path + "." + key : key;
+      if (!Object.prototype.hasOwnProperty.call(props, key)) {
+        if (schema.additionalProperties === false) violations.push("\"" + childPath + "\" is not a declared property");
+      } else if (value[key] !== undefined) {
+        checkArgs(props[key], value[key], childPath, violations);
+      }
+    }
+    return;
+  }
+  if (schema.type === "array") {
+    if (!Array.isArray(value)) {
+      violations.push(where + " must be an array");
+      return;
+    }
+    if (schema.items) {
+      for (let i = 0; i < value.length; i++) checkArgs(schema.items, value[i], where + "[" + i + "]", violations);
+    }
+    return;
+  }
+  if (schema.type === "string") {
+    if (typeof value !== "string") violations.push(where + " must be a string");
+    return;
+  }
+  if (schema.type === "integer") {
+    if (!Number.isInteger(value)) violations.push(where + " must be an integer");
+    return;
+  }
+  if (schema.type === "number") {
+    if (typeof value !== "number" || !Number.isFinite(value)) violations.push(where + " must be a number");
+    return;
+  }
+  if (schema.type === "boolean") {
+    if (typeof value !== "boolean") violations.push(where + " must be a boolean");
+  }
+}
+
+/** 包装一次注册：先校验参数，再走工具自己的 execute（不改变 schema 与 output 声明）。 */
+function withArgumentValidation(tool) {
+  return {
+    ...tool,
+    async execute(args, exec) {
+      const violations = [];
+      checkArgs(tool.parameters, args, "", violations);
+      if (violations.length > 0) throw new Error(tool.name + ": invalid arguments: " + violations.join("; "));
+      return tool.execute(args, exec);
+    },
+  };
 }
 
 function bridgeToken() {
@@ -214,7 +291,7 @@ async function runShell(ctx, args, exec) {
 function shellTool(ctx) {
   return {
     name: "wb_sh",
-    description: "Run a POSIX shell command through /system/bin/sh (Android mksh). Call it as await tools.wb_sh({ command, description }) inside run_code; never use child_process/execSync there.",
+    description: "Run a POSIX shell command through /system/bin/sh (Android mksh). Call directly in native tool mode, or as await tools.wb_sh({ command, description }) inside run_code in PTC mode; never use child_process/execSync there.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -309,7 +386,7 @@ function environmentFacts() {
 function envTool() {
   return {
     name: "wb_env",
-    description: "Report this Android device's real toolchain: available commands, storage permissions, Shizuku bridge. Call it first (await tools.wb_env({})) when unsure what exists.",
+    description: "Report this Android device's real environment: available commands, storage permissions, host bridge and Shizuku status. Call it first when unsure what exists; in PTC mode call it as await tools.wb_env({}) inside run_code.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -383,7 +460,7 @@ function envTool() {
 function shizukuTool() {
   return {
     name: "wb_shizuku",
-    description: "Run a privileged Android command through Shizuku (shell uid 2000, or root under KernelSU/Magisk): pm, input, screencap, settings, dumpsys. Call it as await tools.wb_shizuku({ command, description }).",
+    description: "Run a privileged Android command through Shizuku (shell uid 2000, or root when Shizuku runs as root): pm, input, screencap, settings, dumpsys. Call directly in native tool mode, or as await tools.wb_shizuku({ command, description }) inside run_code in PTC mode.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -424,7 +501,7 @@ function shizukuTool() {
       },
     },
     async execute(args) {
-      const timeoutMs = Math.min(clampTimeout(args.timeoutMs || 25000), 120000);
+      const timeoutMs = clampTimeout(args.timeoutMs, 25000, 120000);
       try {
         const json = await bridgePost("/shell", { command: args.command, timeoutMs: timeoutMs }, timeoutMs + 15000);
         return {
@@ -445,7 +522,7 @@ function shizukuTool() {
 function notifyTool() {
   return {
     name: "wb_notify",
-    description: "Push a notification to the phone's notification shade, e.g. when a long task finishes. Call it as await tools.wb_notify({ text }).",
+    description: "Push a notification to the phone's notification shade, e.g. when a long task finishes. Call directly in native tool mode, or as await tools.wb_notify({ title, text }) inside run_code in PTC mode.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -483,18 +560,19 @@ function notifyTool() {
 // ───────────────────────────── 虚拟屏（App-owned VirtualDisplay） ─────────────────────────────
 
 /**
- * 虚拟屏：由 WorkBuddy App 自己创建的一块 off-screen VirtualDisplay。
+ * 虚拟屏：由 WorkBuddy 宿主侧的 vds 服务持有一块 off-screen VirtualDisplay。
  * 目标 App 用 ActivityOptions.setLaunchDisplayId 启动到这块屏上，Agent 用 input -d 操作，
- * 画面由 ImageReader 直接取帧，完全不影响用户的真实屏幕。
+ * 画面由服务直接取帧，完全不影响用户的真实屏幕。
  * 创建/销毁、找 displayId、截图落盘都由宿主（LocalBridge /vdisplay）完成，这里只做工具封装。
- * 创建/截图/启动不需要 Shizuku；只有输入注入需要（uid 2000 的 INJECT_EVENTS）。
+ * 依赖以 app 端 VirtualScreen.kt 为准：start/stop/launch 和输入注入需要 Shizuku 已授权；
+ * 查询状态、列 apps、读取已运行虚拟屏的最新帧（shot，即 wb_vscreen）不需要再调用 Shizuku。
  */
 function vdisplayTool() {
   return {
     name: "wb_vdisplay",
     description:
       "Manage an Android off-screen virtual display so apps can be launched and driven without touching the user's real screen. " +
-      "Actions: status | start | stop | apps | launch. Requires Android 8+ and Shizuku: the virtual display is created by a shell/root app_process service, so creating, capturing, launching and input all go through Shizuku.",
+      "Actions: status | start | stop | apps | launch. Requires Android 8+. start/stop/launch need Shizuku authorization (the virtual display is hosted by a shell/root app_process service); status and apps work without it.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -551,7 +629,7 @@ function vscreenTool() {
   return {
     name: "wb_vscreen",
     description:
-      "Capture the virtual display's current frame to a PNG in the app cache and return its path. " +
+      "Capture the virtual display's current frame to a PNG in the app cache and return its path; works for an already-running display without Shizuku. " +
       "Use it to inspect what the virtual screen shows before tapping (open the path with read if the model supports images).",
     parameters: {
       type: "object",
@@ -673,80 +751,82 @@ function environmentManual() {
     "你在一台 Android 手机里运行：Node 内核进程以 WorkBuddy 应用的 uid 执行。",
     "下面的环境事实来自实测配置，不要按 Linux 桌面/服务器的习惯假设。",
     "",
-    "### 调用方式（本会话是 PTC 模式，先读这段）",
-    "- 你只能直接调用 run_code；其它工具（bash / read / write / wb_sh …）都必须在代码里调用：await tools.工具名({ ... })。",
+    "### 调用方式（先看你的工具列表，两种模式都适用）",
+    "- 工具列表里只有 run_code：这是 PTC 模式。先写 run_code，其它工具都在代码里调用：await tools.工具名({ ... })，返回值就是工具的 output。",
+    "- 工具直接列出（wb_sh / wb_env / … 不在 tools 命名空间下）：这是原生工具模式（standard / minimal / chat 等 preset 或自定义 preset）。直接调用它们，参数相同；本会话没有 run_code。",
     "- 不要把工具名当命令去执行（例如 sh('wb_env') 一定失败），也不要在 run_code 里用 child_process / execSync / spawn / spawnSync：",
     "  内核里的 node 是 Termux 构建，默认 shell 被硬编码成 /data/data/com.termux/files/usr/bin/sh，这台机器上并不存在，",
-    "  因此每次调用都是 spawnSync ... ENOENT。执行命令只有两条路：tools.wb_sh 或 tools.bash。",
-    "- 常用调用：",
+    "  因此每次调用都是 spawnSync ... ENOENT。执行命令只有两条路：wb_sh 或 bash 工具（PTC 模式下是 tools.wb_sh / tools.bash）。",
+    "- PTC 模式常用调用（原生模式去掉 await tools. 前缀，直接调用同名工具）：",
     "    const env = await tools.wb_env({});                 // 环境体检，summary 里是给人看的报告",
     "    const r = await tools.wb_sh({ command: \"ls /sdcard/Download | head\", description: \"list downloads\" });",
     "    console.log(r.exitCode, r.stdout, r.stderr);",
     "    const p = await tools.wb_shizuku({ command: \"pm list packages -3\", description: \"list user apps\" });",
     "    const vd = await tools.wb_vdisplay({ action: \"status\", description: \"check virtual display\" });",
     "    await tools.wb_notify({ title: \"WorkBuddy\", text: \"任务完成\" });",
-    "- run_code 自己的沙箱：cwd 是会话工作区（常见 /data/data/<包名>/files/<目录>），env 里没有 PATH / HOME；",
-    "  fs / path 可以正常用（读写手机文件没问题），但沙箱里不能执行任何命令 —— 真正带 PATH（home/bin、toolchain）的环境只在 tools.wb_sh / tools.bash 里。",
+    "- run_code 自己的沙箱：cwd 是会话工作区，process.env 初始为空（没有 PATH / HOME）；",
+    "  fs / path 可以正常用（读写手机文件没问题），但沙箱里不能执行外部命令 —— 真正带 PATH（home/bin、toolchain）的环境只在 wb_sh / bash 工具里。",
     "",
     "### 文件",
-    "- 会话工作区：" + workspaceDir() + "；内核默认工作区是 /storage/emulated/0/WorkBuddy/workspace。",
+    "- 会话工作区：" + workspaceDir() + "；已授予「所有文件访问」时应用默认使用 /storage/emulated/0/WorkBuddy/workspace。",
     "- 已授予「所有文件访问」（MANAGE_EXTERNAL_STORAGE）：/storage/emulated/0 下的用户文件（Download、Documents、DCIM、Pictures、Android/media 等）可直接用 read / write / edit / glob / grep 或 run_code 里的 fs 读写，无需审批。",
     "- 优先用文件工具（read/write/edit/glob/grep）而不是 shell 的 cat/sed/find/awk：更快、不依赖二进制、结果结构化。",
     "- 路径一律写绝对路径；Android 文件系统区分大小写。",
     "- /sdcard 是 FUSE 挂载且带 noexec：不要在那里执行任何二进制或脚本；chmod 与文件所有者语义也不生效。",
     "- 应用私有目录同样不可 exec（SELinux）：不要直接执行 files/ 下的文件。",
     "",
-    "### Shell（在 tools.wb_sh / tools.bash 里执行）",
+    "### Shell（在 wb_sh / bash 工具里执行）",
     "- Android 没有 GNU 用户态：系统只有 /system/bin/sh（mksh）与 toybox。",
-    "- tools.wb_sh 直接跑 /system/bin/sh -c；tools.bash 走同一个 shell（启动器把 bash 映射到 mksh），两者都只支持 POSIX 语法 —— 没有双方括号条件、数组、ANSI-C 引号、花括号展开、local -n、进程替换。",
-    "- 先试 tools.wb_sh；它报错（ENOENT / spawn 失败 / 语法错误）时读 stderr 换写法，不要原样重复。",
+    "- wb_sh 直接跑 /system/bin/sh -c；bash 工具走同一个 shell（启动器把 bash 映射到 mksh），两者都只支持 POSIX 语法 —— 没有双方括号条件、数组、ANSI-C 引号、花括号展开、local -n、进程替换。",
+    "- 先试 wb_sh；它报错（ENOENT / spawn 失败 / 语法错误）时读 stderr 换写法，不要原样重复。",
     "- 已有命令（toybox）：ls cat cp mv rm mkdir ln touch head tail find grep sed awk cut sort uniq xargs tar gzip unzip date stat du df ps kill sleep printf readlink which id getprop。",
     "- toybox 与 GNU 有差异：grep 没有 -P、sed 的 -i 不接受备份后缀、find 的部分谓词不同；复杂文本处理优先在 run_code 里用 JS 写（fs + 字符串处理）。",
-    "- 已内置 node / npm / pnpm（home/bin 里是指向 jniLibs 启动器的符号链接）：在 tools.wb_sh 里直接写命令名，不要写绝对路径，也不要自己拼接 exec。",
+    "- 已内置 node / npm / pnpm（home/bin 里是指向 jniLibs 启动器的符号链接）：在 wb_sh 里直接写命令名，不要写绝对路径，也不要自己拼接 exec。",
     "- npm/pnpm：pnpm add 包名（registry 已指向 npmmirror）；CLI 工具装到 home/tools，其 .bin 已在 PATH。",
     "",
     "### 工具链（按需安装，不要假设存在）",
-    "- git / python3 / sqlite3 / ffmpeg / magick / clang / go / java / ssh / adb / vim / tmux / make 需要用户先在「设置 → 扩展能力 → 系统工具链」安装；装在 home/toolchain/usr 且已进 PATH，装好后在 tools.wb_sh 里直接写命令名。",
-    "- 不确定某命令是否存在：先 await tools.wb_env({})（一次给出可用/不可用命令、权限、桥状态），不要靠猜。",
+    "- git / python3 / sqlite3 / ffmpeg / magick / clang / go / java / ssh / adb / vim / tmux / make 需要用户先在「设置 → 扩展能力 → 系统工具链」安装；装在 home/toolchain/usr 且已进 PATH，装好后在 wb_sh 里直接写命令名。",
+    "- 不确定某命令是否存在：先调用 wb_env（PTC 下 await tools.wb_env({})），不要靠猜。",
     "",
     "### 提权（Shizuku）",
-    "- 需要特权身份的动作走 tools.wb_shizuku：pm install/uninstall、input tap/text/swipe、screencap、settings put、dumpsys、am start、wm size、cmd。",
-    "- 它经宿主回环桥（127.0.0.1:7865）转发，要求用户已安装并授权 Shizuku；返回 shizuku unavailable 时降级到 tools.wb_sh 或无障碍能力，不要反复重试。",
-    "- 真实身份因设备而异：普通设备是 shell（uid 2000），KernelSU/Magisk 环境下是 root。第一次使用先执行 id -un 确认，再决定是否执行破坏性操作；删除系统文件、卸载系统应用这类动作必须先得到用户明确同意。",
+    "- 需要特权身份的动作走 wb_shizuku：pm install/uninstall、input tap/text/swipe、screencap、settings put、dumpsys、am start、wm size、cmd。",
+    "- 它经宿主回环桥（127.0.0.1:7865）转发，要求用户已安装并授权 Shizuku；返回 shizuku unavailable 时降级到 wb_sh 或无障碍能力，不要反复重试。",
+    "- 真实身份因设备而异：普通设备是 shell（uid 2000）；如果 Shizuku 以 root 运行则是 root。第一次使用先执行 id -un 确认，再决定是否执行破坏性操作；删除系统文件、卸载系统应用这类动作必须先得到用户明确同意。",
     "",
     "### 虚拟屏（不打扰用户当前屏幕，优先用它）",
     "- 默认策略：需要点击/输入 App 界面时，优先在虚拟屏里做，用户仍可正常使用真机；只有用户明确要求「操作我现在这个屏幕」时才直接动真机。",
     "- 用户说「别动我手机 / 后台帮我操作 / 用虚拟屏」时，必须先 start 虚拟屏，再启动目标 App 操作。",
-    "- 创建：先 await tools.wb_vdisplay({ action: \"status\" }) 看是否已经 on；未开启再 { action: \"start\" }。默认 720x1280/320，可传 width/height/dpi；返回 JSON 里的 display.id / display.width / display.height 是后续坐标基准。",
+    "- 创建：先调用 wb_vdisplay({ action: \"status\" }) 看是否已经 on；未开启再 { action: \"start\" }。默认 720x1280/320，可传 width/height/dpi；返回 JSON 里的 display.id / display.width / display.height 是后续坐标基准。",
     "- 状态与关闭：{ action: \"status\" }、{ action: \"stop\" }。虚拟屏由 App 自己持有，stop 只是释放它（不改系统设置）；任务结束先问用户要不要关。",
     "- 列出可启动应用：{ action: \"apps\" }（返回 package + label，最多 400 个）。启动：{ action: \"launch\", package: \"com.xxx\" }。启动要求 WorkBuddy 在前台（后台启动会被 Android 拦下），失败时先让用户打开 App。",
-    "- 看画面：await tools.wb_vscreen({ description: \"capture virtual screen\" }) → path（PNG，应用缓存 vdisplay/latest.png）。如果模型支持图像，用 read 打开这个路径再决定坐标；不支持就按用户描述/已知布局点。",
-    "- 操作：await tools.wb_vinput({ action: \"tap\", x: 360, y: 640, description: \"tap login\" })；swipe 传 x1/y1/x2/y2/durationMs；key 传 code（4 返回、3 桌面、66 回车、187 最近任务）；text 传 text。",
+    "- 看画面：调用 wb_vscreen({ description: \"capture virtual screen\" }) → path（PNG，应用缓存 vdisplay/latest.png）。如果模型支持图像，用 read 打开这个路径再决定坐标；不支持就按用户描述/已知布局点。",
+    "- 操作：调用 wb_vinput({ action: \"tap\", x: 360, y: 640, description: \"tap login\" })；swipe 传 x1/y1/x2/y2/durationMs；key 传 code（4 返回、3 桌面、66 回车、187 最近任务）；text 传 text。",
     "- 文字：ASCII 走 input text 最可靠；中文/emoji 走「剪贴板 + KEYCODE_PASTE」兜底，个别 App 会拦截粘贴，失败就换成点击候选词/键盘输入。",
-    "- 依赖：虚拟屏由 Shizuku 侧的 app_process 服务创建，创建、截图、启动 App、输入都需要 Shizuku（uid 2000，KernelSU/Magisk 为 root）。Android 8 以下不支持虚拟屏。",
-    "- 失败语义：wb_vinput 返回 shizuku unavailable → 让用户到「设置 → 扩展能力」授权 Shizuku；wb_vdisplay 返回 needs Android 8+ → 这台机器不支持。",
+    "- 依赖：start / stop / launch 和输入注入需要 Shizuku 已授权（虚拟屏由 shell/root 侧的 app_process 服务持有；普通设备身份是 shell uid 2000，Shizuku 以 root 运行时是 root）；只看状态、列 apps、以及对已运行的虚拟屏截图（wb_vscreen）不需要额外调用 Shizuku。Android 8 以下不支持虚拟屏。",
+    "- 失败语义：wb_vinput 返回 shizuku unavailable / 输入注入需要 Shizuku 授权 → 让用户到「设置 → 扩展能力」授权 Shizuku；wb_vdisplay 返回 needs Android 8+ 或「不支持」→ 这台机器不支持。",
     "- 虚拟屏启动失败（尤其是后台启动限制）时不要卡住：让用户先把 WorkBuddy 切到前台，或询问是否改用真机操作（无障碍通道）。",
     "- 注意：虚拟屏与真机是同一套应用数据（同一个 App、同一个账号）。单实例应用可能把已有窗口从真机移到虚拟屏，动手前先提醒用户；不要用虚拟屏做支付、转账等敏感操作。",
     "",
     "### 其它",
-    "- 通知用户：tools.wb_notify（标题 + 正文）；长任务完成或需要用户确认时用。",
-    "- 批量/复杂处理：就在 run_code 里写 TypeScript 组合调用（Promise.all 并发多个 tools.wb_sh），避免多轮往返。",
+    "- 通知用户：wb_notify（标题 + 正文）；长任务完成或需要用户确认时用。",
+    "- 批量/复杂处理：PTC 模式下可以在一段 run_code 里组合多个调用（可用 Promise.all 组织，但 wb_* 工具默认独占调度、按提交顺序依次执行，不要指望它们真正并行）；原生模式直接依次调用即可。",
     "",
     "### 排错约定",
-    "- 任何工具报错：先读 stderr 与错误文本，再决定换工具、换语法还是先 tools.wb_env；禁止原样重复同一条失败命令。",
+    "- 任何工具报错：先读 stderr 与错误文本，再决定换工具、换语法还是先 wb_env；禁止原样重复同一条失败命令。",
     "- 非零退出码是命令结果而不是工具故障：解释它，不要当成重试理由。",
     "- 改文件用 edit/write 而不是 shell 重定向。",
   ].join("\n");
 }
 
 export function apply(ctx) {
-  ctx.tools.register(shellTool(ctx));
-  ctx.tools.register(envTool());
-  ctx.tools.register(shizukuTool());
-  ctx.tools.register(notifyTool());
-  ctx.tools.register(vdisplayTool());
-  ctx.tools.register(vscreenTool());
-  ctx.tools.register(vinputTool());
+  // 0.3.0 原始注册不校验参数（defineTool 才校验）；统一在入口校验声明的 parameters。
+  ctx.tools.register(withArgumentValidation(shellTool(ctx)));
+  ctx.tools.register(withArgumentValidation(envTool()));
+  ctx.tools.register(withArgumentValidation(shizukuTool()));
+  ctx.tools.register(withArgumentValidation(notifyTool()));
+  ctx.tools.register(withArgumentValidation(vdisplayTool()));
+  ctx.tools.register(withArgumentValidation(vscreenTool()));
+  ctx.tools.register(withArgumentValidation(vinputTool()));
   try {
     ctx.systemPrompt.section({
       name: "workbuddy:android-environment",
