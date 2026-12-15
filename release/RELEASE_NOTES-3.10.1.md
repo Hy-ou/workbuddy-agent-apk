@@ -71,7 +71,7 @@ adb install -r WorkBuddy-3.10.1.apk
 
 ## 排查
 
-若仍不弹窗，按 logcat 组合定位（详见 `docs/troubleshooting.md` 第 10 节）：
+若仍不弹窗，按 logcat 组合定位（详见 `docs/troubleshooting.md`，已移除，第 10 节）：
 
 | logcat | 结论 |
 |---|---|
