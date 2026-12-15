@@ -33,7 +33,7 @@ object TermuxRepo {
     )
 
     /** 部分镜像会拦非 apt 的 UA（实测 TUNA 对 okhttp 默认 UA 返回 403），统一伪装成 apt。 */
-    private const val USER_AGENT = "apt/2.7.14 (WorkBuddy 3.8; Android)"
+    private const val USER_AGENT = "apt/2.7.14 (Workbuddy Agent; Android)"
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)

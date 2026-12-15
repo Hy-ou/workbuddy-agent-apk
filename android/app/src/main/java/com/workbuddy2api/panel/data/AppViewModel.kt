@@ -207,6 +207,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { settings.save(next) }
     }
 
+    fun setIconStyle(style: String) {
+        val next = (_session.value ?: Session()).copy(iconStyle = com.workbuddy2api.panel.util.AppIcon.normalize(style))
+        _session.value = next
+        com.workbuddy2api.panel.util.AppIcon.apply(getApplication(), next.iconStyle)
+        viewModelScope.launch { settings.save(next) }
+    }
+
     /** 切换助手引擎：native 原生对话 / dsh DSH 内核。 */
     fun setAssistantMode(mode: String) {
         val next = (_session.value ?: Session()).copy(assistantMode = mode)

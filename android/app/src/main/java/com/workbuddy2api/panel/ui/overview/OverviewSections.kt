@@ -249,8 +249,7 @@ internal fun RecentLogsSection(logs: List<LogEntry>, onMore: () -> Unit) {
         logs.takeLast(3).forEach { entry ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Text(
-                    runCatching { DateTimeFormatter.ofPattern("HH:mm").format(LocalTime.parse(entry.ts.substring(11, 19))) }
-                        .getOrDefault("--:--"),
+                    com.workbuddy2api.panel.util.clockText(entry.ts),
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.labelSmall,
                     color = wb.ink3,

@@ -111,7 +111,7 @@ fun ConnectScreen(vm: AppViewModel) {
                 )
             }
             Spacer(Modifier.height(20.dp))
-            Text("WorkBuddy 控制台", style = MaterialTheme.typography.headlineMedium, color = wb.ink)
+            Text("Workbuddy Agent 控制台", style = MaterialTheme.typography.headlineMedium, color = wb.ink)
             Spacer(Modifier.height(6.dp))
             Text(
                 "账号池 · 自动任务 · 请求审计",

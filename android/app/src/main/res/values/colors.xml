@@ -4,4 +4,5 @@
     <color name="wb_surface">#14171F</color>
     <color name="wb_accent">#5B7CFA</color>
     <color name="wb_ic_launcher_background">#12151E</color>
+    <color name="wb_ic_launcher_white_background">#FFFFFF</color>
 </resources>

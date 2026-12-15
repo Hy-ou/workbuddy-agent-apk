@@ -642,7 +642,7 @@ private fun AssistantEmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            text = "你好，我是 WorkBuddy 助手",
+            text = "你好，我是 Workbuddy Agent 助手",
             style = MaterialTheme.typography.titleMedium,
             color = c.ink,
             textAlign = TextAlign.Center,

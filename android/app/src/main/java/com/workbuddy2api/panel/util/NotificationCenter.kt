@@ -51,7 +51,7 @@ object NotificationCenter {
             Notification.Builder(context)
         }
         val n = builder
-            .setContentTitle(title.ifBlank { "WorkBuddy" })
+            .setContentTitle(title.ifBlank { "Workbuddy Agent" })
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setSmallIcon(android.R.drawable.ic_dialog_info)

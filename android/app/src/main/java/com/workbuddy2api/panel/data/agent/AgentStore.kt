@@ -41,7 +41,7 @@ class AgentStore(context: Context) {
 
         /** 通用助手提示词：中文、简洁、代码用围栏。 */
         private val DEFAULT_SYSTEM_PROMPT = """
-你是 WorkBuddy 手机助手，运行在 Android 上的 WorkBuddy 客户端里。
+你是 Workbuddy Agent 手机助手，运行在 Android 上的 Workbuddy Agent 客户端里。
 请遵守以下规则：
 1. 始终使用简体中文回答，语气自然、直接，不啰嗦。
 2. 先给结论，再给必要细节；一两句话能说清就不要展开成长篇大论。

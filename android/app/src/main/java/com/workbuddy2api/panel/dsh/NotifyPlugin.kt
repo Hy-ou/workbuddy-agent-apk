@@ -51,7 +51,7 @@ export function apply(ctx) {
       render: (_args, value) => [{ type: "text", text: JSON.stringify(value) }],
     },
     async execute(args) {
-      await post(args.title || "WorkBuddy", args.text);
+      await post(args.title || "Workbuddy Agent", args.text);
       return { ok: true };
     },
   }));

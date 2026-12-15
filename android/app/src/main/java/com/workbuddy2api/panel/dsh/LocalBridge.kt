@@ -270,7 +270,7 @@ object LocalBridge {
                 auth != token -> 401 to """{"ok":false,"error":"bad token"}"""
                 path == "/notify" -> {
                     val json = runCatching { JSONObject(body) }.getOrNull()
-                    val title = json?.optString("title")?.ifBlank { "WorkBuddy" } ?: "WorkBuddy"
+                    val title = json?.optString("title")?.ifBlank { "Workbuddy Agent" } ?: "Workbuddy Agent"
                     val text = json?.optString("text") ?: ""
                     if (text.isBlank()) {
                         400 to """{"ok":false,"error":"text required"}"""

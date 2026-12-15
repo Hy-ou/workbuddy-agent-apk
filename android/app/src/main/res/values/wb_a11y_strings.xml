@@ -5,5 +5,5 @@
 -->
 <resources>
     <!-- 无障碍服务在系统「设置 → 无障碍」列表里的说明文字 -->
-    <string name="wb_accessibility_service_description">允许 WorkBuddy 助手读取当前屏幕上的控件文字，在你授权后代替你点击、输入和滚动。所有操作只在本机进行，不会上传屏幕内容。</string>
+    <string name="wb_accessibility_service_description">允许 Workbuddy Agent 助手读取当前屏幕上的控件文字，在你授权后代替你点击、输入和滚动。所有操作只在本机进行，不会上传屏幕内容。</string>
 </resources>

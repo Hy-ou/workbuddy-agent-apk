@@ -1,7 +1,7 @@
 /**
  * @workbuddy/dsh-mobile
  *
- * WorkBuddy 一体化 APK 的 DSH 内核内置插件（由 App 在每次启动内核前写入 profile；
+ * Workbuddy Agent 一体化 APK 的 DSH 内核内置插件（由 App 在每次启动内核前写入 profile；
  * 源文件在 android/dsh/assets/dsh-plugins/wb-mobile，不要改手机上的副本）。
  *
  * 它解决两个问题：
@@ -208,7 +208,7 @@ async function bridgeHealth() {
 /** POST 到宿主桥；非 2xx 或 ok!=true 一律抛错（调用方转成工具失败结果）。 */
 async function bridgePost(path, body, timeoutMs) {
   if (bridgeToken().length === 0) {
-    throw new Error("宿主桥 token 缺失（WB_BRIDGE_TOKEN）：内核可能不是由 WorkBuddy 启动的");
+    throw new Error("宿主桥 token 缺失（WB_BRIDGE_TOKEN）：内核可能不是由 Workbuddy Agent 启动的");
   }
   const controller = new AbortController();
   const timer = setTimeout(function () { controller.abort(); }, timeoutMs);
@@ -528,7 +528,7 @@ function notifyTool() {
       additionalProperties: false,
       required: ["text"],
       properties: {
-        title: { type: "string", description: "Short notification title (defaults to WorkBuddy)." },
+        title: { type: "string", description: "Short notification title (defaults to Workbuddy Agent)." },
         text: { type: "string", description: "Notification body text." },
       },
     },
@@ -548,7 +548,7 @@ function notifyTool() {
     },
     async execute(args) {
       try {
-        await bridgePost("/notify", { title: args.title || "WorkBuddy", text: args.text }, 10000);
+        await bridgePost("/notify", { title: args.title || "Workbuddy Agent", text: args.text }, 10000);
         return { ok: true, error: "" };
       } catch (error) {
         return { ok: false, error: errText(error) };
@@ -560,7 +560,7 @@ function notifyTool() {
 // ───────────────────────────── 虚拟屏（App-owned VirtualDisplay） ─────────────────────────────
 
 /**
- * 虚拟屏：由 WorkBuddy 宿主侧的 vds 服务持有一块 off-screen VirtualDisplay。
+ * 虚拟屏：由 Workbuddy Agent 宿主侧的 vds 服务持有一块 off-screen VirtualDisplay。
  * 目标 App 用 ActivityOptions.setLaunchDisplayId 启动到这块屏上，Agent 用 input -d 操作，
  * 画面由服务直接取帧，完全不影响用户的真实屏幕。
  * 创建/销毁、找 displayId、截图落盘都由宿主（LocalBridge /vdisplay）完成，这里只做工具封装。
@@ -746,9 +746,9 @@ function vinputTool() {
 
 function environmentManual() {
   return [
-    "## Android 运行环境（WorkBuddy 一体化 APK 内的 DSH 内核）",
+    "## Android 运行环境（Workbuddy Agent 一体化 APK 内的 DSH 内核）",
     "",
-    "你在一台 Android 手机里运行：Node 内核进程以 WorkBuddy 应用的 uid 执行。",
+    "你在一台 Android 手机里运行：Node 内核进程以 Workbuddy Agent 应用的 uid 执行。",
     "下面的环境事实来自实测配置，不要按 Linux 桌面/服务器的习惯假设。",
     "",
     "### 调用方式（先看你的工具列表，两种模式都适用）",
@@ -763,7 +763,7 @@ function environmentManual() {
     "    console.log(r.exitCode, r.stdout, r.stderr);",
     "    const p = await tools.wb_shizuku({ command: \"pm list packages -3\", description: \"list user apps\" });",
     "    const vd = await tools.wb_vdisplay({ action: \"status\", description: \"check virtual display\" });",
-    "    await tools.wb_notify({ title: \"WorkBuddy\", text: \"任务完成\" });",
+    "    await tools.wb_notify({ title: \"Workbuddy Agent\", text: \"任务完成\" });",
     "- run_code 自己的沙箱：cwd 是会话工作区，process.env 初始为空（没有 PATH / HOME）；",
     "  fs / path 可以正常用（读写手机文件没问题），但沙箱里不能执行外部命令 —— 真正带 PATH（home/bin、toolchain）的环境只在 wb_sh / bash 工具里。",
     "",
@@ -798,13 +798,13 @@ function environmentManual() {
     "- 用户说「别动我手机 / 后台帮我操作 / 用虚拟屏」时，必须先 start 虚拟屏，再启动目标 App 操作。",
     "- 创建：先调用 wb_vdisplay({ action: \"status\" }) 看是否已经 on；未开启再 { action: \"start\" }。默认 720x1280/320，可传 width/height/dpi；返回 JSON 里的 display.id / display.width / display.height 是后续坐标基准。",
     "- 状态与关闭：{ action: \"status\" }、{ action: \"stop\" }。虚拟屏由 App 自己持有，stop 只是释放它（不改系统设置）；任务结束先问用户要不要关。",
-    "- 列出可启动应用：{ action: \"apps\" }（返回 package + label，最多 400 个）。启动：{ action: \"launch\", package: \"com.xxx\" }。启动要求 WorkBuddy 在前台（后台启动会被 Android 拦下），失败时先让用户打开 App。",
+    "- 列出可启动应用：{ action: \"apps\" }（返回 package + label，最多 400 个）。启动：{ action: \"launch\", package: \"com.xxx\" }。启动要求 Workbuddy Agent 在前台（后台启动会被 Android 拦下），失败时先让用户打开 App。",
     "- 看画面：调用 wb_vscreen({ description: \"capture virtual screen\" }) → path（PNG，应用缓存 vdisplay/latest.png）。如果模型支持图像，用 read 打开这个路径再决定坐标；不支持就按用户描述/已知布局点。",
     "- 操作：调用 wb_vinput({ action: \"tap\", x: 360, y: 640, description: \"tap login\" })；swipe 传 x1/y1/x2/y2/durationMs；key 传 code（4 返回、3 桌面、66 回车、187 最近任务）；text 传 text。",
     "- 文字：ASCII 走 input text 最可靠；中文/emoji 走「剪贴板 + KEYCODE_PASTE」兜底，个别 App 会拦截粘贴，失败就换成点击候选词/键盘输入。",
     "- 依赖：start / stop / launch 和输入注入需要 Shizuku 已授权（虚拟屏由 shell/root 侧的 app_process 服务持有；普通设备身份是 shell uid 2000，Shizuku 以 root 运行时是 root）；只看状态、列 apps、以及对已运行的虚拟屏截图（wb_vscreen）不需要额外调用 Shizuku。Android 8 以下不支持虚拟屏。",
     "- 失败语义：wb_vinput 返回 shizuku unavailable / 输入注入需要 Shizuku 授权 → 让用户到「设置 → 扩展能力」授权 Shizuku；wb_vdisplay 返回 needs Android 8+ 或「不支持」→ 这台机器不支持。",
-    "- 虚拟屏启动失败（尤其是后台启动限制）时不要卡住：让用户先把 WorkBuddy 切到前台，或询问是否改用真机操作（无障碍通道）。",
+    "- 虚拟屏启动失败（尤其是后台启动限制）时不要卡住：让用户先把 Workbuddy Agent 切到前台，或询问是否改用真机操作（无障碍通道）。",
     "- 注意：虚拟屏与真机是同一套应用数据（同一个 App、同一个账号）。单实例应用可能把已有窗口从真机移到虚拟屏，动手前先提醒用户；不要用虚拟屏做支付、转账等敏感操作。",
     "",
     "### 其它",

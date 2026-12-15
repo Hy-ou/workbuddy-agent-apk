@@ -180,7 +180,7 @@ object DemoData {
     fun tasks(): List<TaskItem> = listOf(
         TaskItem("chat_5", "和 AI 对话 5 次", target = 5, current = 5, credit = 100.0, energy = 5.0,
             acceptStatus = "accepted", claimable = true, tag = "PC",
-            description = "与 WorkBuddy 完成 5 次对话", taskDesc = "完成 5 次对话"),
+            description = "与 Workbuddy Agent 完成 5 次对话", taskDesc = "完成 5 次对话"),
         TaskItem("expert_5", "使用专家模式 5 次", target = 5, current = 3, credit = 100.0, energy = 5.0,
             acceptStatus = "accepted", tag = "PC", description = "在专家模式下完成 5 次对话"),
         TaskItem("first_buddy", "首次召唤 Buddy", target = 1, current = 1, credit = 300.0, energy = 5.0,

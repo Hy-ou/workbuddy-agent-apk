@@ -38,7 +38,7 @@ object DshBackup {
 
                 // meta
                 val meta = JSONObject()
-                    .put("app", "WorkBuddy")
+                    .put("app", "Workbuddy Agent")
                     .put("versionName", BuildConfig.VERSION_NAME)
                     .put("exportedAt", System.currentTimeMillis())
                     .toString(2)
@@ -91,7 +91,7 @@ object DshBackup {
                 }
             }
         } ?: error("无法读取所选文件")
-        if (!File(staging, META).isFile) error("不是 WorkBuddy 备份（缺少 $META）")
+        if (!File(staging, META).isFile) error("不是 Workbuddy Agent 备份（缺少 $META）")
 
         // 备份现有 dshhome 后替换
         val dshHome = File(homeDir, "dshhome")

@@ -112,10 +112,10 @@ class RemoteWbRepository(serverUrl: String, apiKey: String) : WbRepository {
         postJson(action.path, null, timeout = if (action.async) 30 else 180)
 
     override suspend fun exportAccount(uid: String): ExportResult =
-        api.getRaw("accounts/${enc(uid)}/export").toExport("workbuddy-$uid.json")
+        api.getRaw("accounts/${enc(uid)}/export").toExport("workbuddy-agent-$uid.json")
 
     override suspend fun exportAll(): ExportResult =
-        api.getRaw("accounts/export").toExport("workbuddy-accounts.json")
+        api.getRaw("accounts/export").toExport("workbuddy-agent-accounts.json")
 
     /** 服务端回 `Content-Disposition: attachment; filename="…"`，解析不到就用本地兜底名。 */
     private fun WbRawResponse.toExport(fallbackName: String): ExportResult {

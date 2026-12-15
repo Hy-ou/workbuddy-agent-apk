@@ -29,7 +29,7 @@ object UpdateChecker {
             val req = Request.Builder()
                 .url("https://api.github.com/repos/$repo/releases/latest")
                 .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "WorkBuddy-Android")
+                .header("User-Agent", "Workbuddy-Agent-Android")
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")

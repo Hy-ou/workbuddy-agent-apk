@@ -54,18 +54,13 @@ import com.workbuddy2api.panel.ui.state.Loadable
 import com.workbuddy2api.panel.ui.state.rememberLoader
 import com.workbuddy2api.panel.ui.state.rememberPollingLoader
 import com.workbuddy2api.panel.ui.theme.LocalWbColors
+import com.workbuddy2api.panel.util.clockText
 import com.workbuddy2api.panel.util.compactNum
 import com.workbuddy2api.panel.util.msText
 import com.workbuddy2api.panel.util.percentText
-import java.time.OffsetDateTime
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
-private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
-
-private fun hhmmss(iso: String): String = runCatching {
-    TIME_FMT.format(OffsetDateTime.parse(iso).toLocalTime())
-}.getOrDefault("--:--:--")
+private fun hhmmss(iso: String): String = clockText(iso, withSeconds = true)
 
 /**
  * 日志页：运行日志（内存环形缓冲）与请求审计（JSONL 归档）。

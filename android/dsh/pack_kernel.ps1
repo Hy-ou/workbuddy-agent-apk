@@ -112,7 +112,7 @@ try {
   $manifest = [ordered]@{
     kernel = $KernelVersion
     revision = (Get-Date -Format "yyyyMMddHHmmss")
-    source = "DeepSeek Harness $KernelVersion desktop kernel (win-x64 payload) + WorkBuddy Android compatibility patches"
+    source = "DeepSeek Harness $KernelVersion desktop kernel (win-x64 payload) + Workbuddy Agent Android compatibility patches"
     entries = $files.Count
     nodeInJniLibs = $true
   }

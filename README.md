@@ -1,10 +1,10 @@
 <p align="center">
   <a href="https://github.com/Hy-ou/workbuddy-agent-apk">
-    <img src="assets/brand/logo.png" width="116" height="116" alt="WorkBuddy" />
+    <img src="assets/brand/logo.png" width="116" height="116" alt="Workbuddy Agent" />
   </a>
 </p>
 
-<h1 align="center">WorkBuddy</h1>
+<h1 align="center">Workbuddy Agent</h1>
 
 <h3 align="center">把 Go 网关、账号池面板与 Agent 内核塞进一个 APK</h3>
 
@@ -82,7 +82,7 @@
 | [这是什么](#这是什么) | [核心能力](#核心能力) | [界面预览](#界面预览) | [快速开始](#快速开始) |
 | [技术栈](#技术栈) | [架构与运行时](#架构与运行时) | [目录结构](#目录结构) | [权限说明](#权限说明) |
 | [使用要点](#使用要点) | [测试与质量](#测试与质量) | [版本演进](#版本演进) | [已知限制](#已知限制) |
-| [下载与发布](#下载与发布) | [参与贡献](#参与贡献) | [致谢与许可](#致谢与许可) | [⬆ 回到顶部](#workbuddy) |
+| [下载与发布](#下载与发布) | [参与贡献](#参与贡献) | [致谢与许可](#致谢与许可) | [⬆ 回到顶部](#workbuddy-agent) |
 
 ---
 
@@ -248,7 +248,7 @@ flowchart LR
 
 ```bash
 # 从 Release 页面下载对应 APK 后安装
-adb install -r WorkBuddy-3.14.0.apk
+adb install -r Workbuddy-Agent-3.15.0.apk
 ```
 
 首次启动后：自动拉起内置网关（`127.0.0.1:7863`），在「账号」页登录添加账号
@@ -311,7 +311,7 @@ cd android
 | 项 | 版本 |
 |---|---|
 | 应用包名 | `com.workbuddy2api.panel` |
-| 应用版本 | **3.14.0**（versionCode 39） |
+| 应用版本 | **3.15.0**（versionCode 40） |
 | minSdk / targetSdk / compileSdk | 24 / 35 / 35 |
 | ABI | `arm64-v8a`、`x86_64` |
 | Kotlin | 2.0.21 |
@@ -496,8 +496,8 @@ APK 体积约 103 / 114 MiB（超出 GitHub 单文件 100 MB 限制），因此*
 
 | 附件 | 大小 | 说明 |
 |---|---|---|
-| `WorkBuddy-3.14.0.apk` | 102.8 MiB | 正式包，`adb install -r` 即可 |
-| `WorkBuddy-3.14.0-debug.apk` | 114.0 MiB | 调试包（`run-as`、WebView 远程调试） |
+| `Workbuddy-Agent-3.15.0.apk` | 102.9 MiB | 正式包，`adb install -r` 即可 |
+| `Workbuddy-Agent-3.15.0-debug.apk` | 114.3 MiB | 调试包（`run-as`、WebView 远程调试） |
 | `SHA256SUMS` | — | 校验值 |
 
 ```bash
@@ -506,7 +506,7 @@ gh release download -R Hy-ou/workbuddy-agent-apk -p "*.apk"
 # 或浏览器打开 https://github.com/Hy-ou/workbuddy-agent-apk/releases/latest
 
 sha256sum -c SHA256SUMS
-adb install -r WorkBuddy-3.14.0.apk
+adb install -r Workbuddy-Agent-3.15.0.apk
 ```
 
 发布新版本的流程见 [release/README.md](release/README.md)，上传脚本为

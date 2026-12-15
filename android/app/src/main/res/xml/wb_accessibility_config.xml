@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  WorkBuddy 助手无障碍服务配置。
+  Workbuddy Agent 助手无障碍服务配置。
   - 只订阅「窗口切换 / 窗口内容变化」两类事件，避免无谓唤醒；
   - flagReportViewIds：读屏时带上控件 id，便于定位；
   - flagRetrieveInteractiveWindows：允许读取多个窗口（弹窗、输入法等）；

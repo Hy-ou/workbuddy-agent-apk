@@ -2,6 +2,7 @@ package com.workbuddy2api.panel
 
 import com.workbuddy2api.panel.util.agoText
 import com.workbuddy2api.panel.util.bytesText
+import com.workbuddy2api.panel.util.clockText
 import com.workbuddy2api.panel.util.compactNum
 import com.workbuddy2api.panel.util.creditsText
 import com.workbuddy2api.panel.util.maskKey
@@ -16,6 +17,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
+import java.util.TimeZone
 
 class FormatTest {
 
@@ -52,6 +55,25 @@ class FormatTest {
         assertTrue(uptimeText(2 * 86400 + 3 * 3600).contains("天"))
         assertTrue(msText(820).contains("ms"))
         assertTrue(msText(3309).contains("s"))
+    }
+
+    @Test fun clockTextConvertsToLocalZone() {
+        val old = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"))
+            assertEquals("20:13:42", clockText("2026-12-15T12:13:42.50528778Z", withSeconds = true))
+            assertEquals("20:13", clockText("2026-12-15T12:13:42Z"))
+            assertEquals("20:13", clockText("2026-12-15T20:13:42+08:00"))
+            assertEquals("--:--", clockText("0001-01-01T00:00:00Z"))
+        } finally {
+            TimeZone.setDefault(old)
+        }
+    }
+
+    @Test fun agoTextHandlesFutureAndPast() {
+        val now = Instant.now()
+        assertTrue(agoText(now.plusSeconds(3 * 86400 + 3600).toString()).startsWith("还有 3 天"))
+        assertEquals("2 分钟前", agoText(now.minusSeconds(125).toString()))
     }
 
     @Test fun bytesAndIds() {

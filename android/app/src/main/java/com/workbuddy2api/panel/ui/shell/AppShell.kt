@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,6 +91,11 @@ private enum class Route { Main, Config, Usage, Packages, Probes, Vouchers, Virt
 @Composable
 fun AppShell(vm: AppViewModel, session: Session, repo: WbRepository, initialTab: Int = 0, initialMode: String = "") {
     val wb = LocalWbColors.current
+    val appCtx = LocalContext.current
+    // 安装/更新后 manifest 会回到默认黑色图标，按已保存的偏好恢复。
+    LaunchedEffect(session.iconStyle) {
+        com.workbuddy2api.panel.util.AppIcon.apply(appCtx, session.iconStyle)
+    }
     val snackbar = remember { SnackbarHostState() }
     var tab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, tabs.size - 1)) }
     // 调试直达：带 tab/mode extra 启动时（如 adb am start --ei tab 2）强制切到目标页，
@@ -219,6 +225,7 @@ fun AppShell(vm: AppViewModel, session: Session, repo: WbRepository, initialTab:
                             onOpenVirtualScreen = { route = Route.VirtualScreen },
                             onDisconnect = { vm.disconnect() },
                             onThemeChange = { vm.setTheme(it) },
+                            onIconStyleChange = { vm.setIconStyle(it) },
                             onRefreshChange = { vm.setRefresh(it) },
                             onAssistantModeChange = { vm.setAssistantMode(it) },
                         )

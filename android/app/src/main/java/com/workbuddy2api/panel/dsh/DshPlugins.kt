@@ -94,7 +94,7 @@ object DshPlugins {
     fun writePatch(context: Context, homeDir: File): Int {
         val disabled = (BUILTIN_DISABLED + userDisabledIds(context)).distinct()
         val sb = StringBuilder()
-        sb.appendLine("# WorkBuddy-managed-patch: v3")
+        sb.appendLine("# Workbuddy Agent managed patch: v3")
         sb.appendLine("# 由 App 自动生成（设置 → DSH 工具 → 插件开关），手改会在下次启动时被覆盖")
         for (id in disabled) {
             sb.appendLine("- id: $id")

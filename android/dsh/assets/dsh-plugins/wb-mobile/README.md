@@ -1,6 +1,6 @@
 # @workbuddy/dsh-mobile
 
-WorkBuddy 一体化 APK 内置的 DSH 插件：给 Android 上的 DSH 内核补上**能用的执行通道**，
+Workbuddy Agent 一体化 APK 内置的 DSH 插件：给 Android 上的 DSH 内核补上**能用的执行通道**，
 并把**这台手机的真实环境**写进系统提示词，避免模型反复猜命令、反复报错。
 
 由 App 自动安装，**不需要也不应该手工 `npm install`**：

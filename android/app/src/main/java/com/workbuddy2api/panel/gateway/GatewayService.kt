@@ -192,7 +192,7 @@ class GatewayService : Service() {
             Notification.Builder(this)
         }
         return builder
-            .setContentTitle("WorkBuddy 网关运行中")
+            .setContentTitle("Workbuddy Agent 网关运行中")
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_gateway_notify)
             .setContentIntent(pending)
@@ -206,7 +206,7 @@ class GatewayService : Service() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = notificationManager() ?: return
         val channel = NotificationChannel(CHANNEL_ID, "本地网关", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "WorkBuddy 网关运行状态"
+            description = "Workbuddy Agent 网关运行状态"
             setShowBadge(false)
         }
         nm.createNotificationChannel(channel)

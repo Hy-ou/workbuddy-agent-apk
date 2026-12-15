@@ -185,7 +185,7 @@ private fun WbRoot(startTab: Int, startMode: String) {
                 }
             }
             if (showOssNotice) {
-                com.workbuddy2api.panel.ui.shell.OssNoticeDialog {
+                com.workbuddy2api.panel.ui.shell.OfficialNoticeScreen {
                     com.workbuddy2api.panel.ui.shell.markOssNoticeSeen(ctx)
                     showOssNotice = false
                 }

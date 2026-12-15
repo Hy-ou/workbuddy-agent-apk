@@ -157,7 +157,7 @@ object VirtualScreen {
 
         val spec = "$width×$height@$dpi"
         runCatching { File(dir, "meta").writeText("$width,$height,$dpi") }
-        val info = Info(id, "WorkBuddy 虚拟屏", width, height, dpi, spec)
+        val info = Info(id, "Workbuddy Agent 虚拟屏", width, height, dpi, spec)
         current = info
         return State.On(info)
     }
@@ -200,7 +200,7 @@ object VirtualScreen {
         val w = meta?.getOrNull(0) ?: 720
         val h = meta?.getOrNull(1) ?: 1280
         val dpi = meta?.getOrNull(2) ?: 320
-        val info = Info(id, "WorkBuddy 虚拟屏", w, h, dpi, "$w×$h@$dpi")
+        val info = Info(id, "Workbuddy Agent 虚拟屏", w, h, dpi, "$w×$h@$dpi")
         current = info
         return publish(State.On(info))
     }
@@ -238,7 +238,7 @@ object VirtualScreen {
         val w = meta?.getOrNull(0) ?: 720
         val h = meta?.getOrNull(1) ?: 1280
         val dpi = meta?.getOrNull(2) ?: 320
-        val info = Info(id, "WorkBuddy 虚拟屏", w, h, dpi, "$w×$h@$dpi")
+        val info = Info(id, "Workbuddy Agent 虚拟屏", w, h, dpi, "$w×$h@$dpi")
         current = info
         publish(State.On(info))
     }
@@ -313,7 +313,7 @@ object VirtualScreen {
             runCatching {
                 val cm = context.getSystemService(ClipboardManager::class.java)
                     ?: return@withContext false
-                cm.setPrimaryClip(ClipData.newPlainText("WorkBuddy 虚拟屏", value))
+                cm.setPrimaryClip(ClipData.newPlainText("Workbuddy Agent 虚拟屏", value))
                 true
             }.getOrDefault(false)
         }
@@ -365,7 +365,7 @@ object VirtualScreen {
             return Result.failure(IllegalStateException("这台设备不支持虚拟屏（需要 Android 8+）"))
         }
         if (packageName == context.packageName) {
-            return Result.failure(IllegalStateException("不要把 WorkBuddy 自己启动到虚拟屏（会导致两个控制台实例）"))
+            return Result.failure(IllegalStateException("不要把 Workbuddy Agent 自己启动到虚拟屏（会导致两个控制台实例）"))
         }
         val info = current ?: return Result.failure(IllegalStateException("虚拟屏未开启"))
         if (!shizukuGranted()) return Result.failure(IllegalStateException("启动应用需要 Shizuku 授权"))

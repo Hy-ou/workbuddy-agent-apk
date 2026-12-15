@@ -4,6 +4,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -25,6 +26,8 @@ private val FRACTION_TOO_LONG = Regex("""(\.\d{9})\d+""")
 
 /** 绝对时间兜底格式：超过 30 天只显示日期。 */
 private val DATE_ONLY: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
+private val CLOCK_HHMM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+private val CLOCK_HHMMSS: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US)
 
 /**
  * 解析 ISO-8601 时间字符串。
@@ -47,18 +50,35 @@ fun parseIso(s: String?): Instant? {
 
 /**
  * 相对时间：`刚刚` / `3 分钟前` / `2 小时前` / `5 天前`，超过 30 天回落成 `yyyy-MM-dd`。
- * 无法解析或为空时返回 `—`。
+ * 未来时间显示 `还有 X 天`，无法解析或为空时返回 `—`。
  */
 fun agoText(s: String?): String {
     val instant = parseIso(s) ?: return "—"
     val diff = Instant.now().epochSecond - instant.epochSecond
     return when {
+        diff < -60L -> {
+            val future = -diff
+            when {
+                future < 3_600L -> "还有 ${future / 60} 分钟"
+                future < 86_400L -> "还有 ${future / 3_600} 小时"
+                future < 30L * 86_400L -> "还有 ${future / 86_400} 天"
+                else -> DATE_ONLY.withZone(ZoneOffset.systemDefault()).format(instant)
+            }
+        }
         diff < 60L -> "刚刚"
         diff < 3_600L -> "${diff / 60} 分钟前"
         diff < 86_400L -> "${diff / 3_600} 小时前"
         diff < 30L * 86_400L -> "${diff / 86_400} 天前"
         else -> DATE_ONLY.withZone(ZoneOffset.systemDefault()).format(instant)
     }
+}
+
+/** 本地时钟：把服务端的 UTC/带偏移时间转成设备本地时区显示。 */
+fun clockText(s: String?, withSeconds: Boolean = false): String {
+    val instant = parseIso(s) ?: return if (withSeconds) "--:--:--" else "--:--"
+    return (if (withSeconds) CLOCK_HHMMSS else CLOCK_HHMM)
+        .withZone(ZoneId.systemDefault())
+        .format(instant)
 }
 
 /**

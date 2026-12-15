@@ -1,6 +1,6 @@
 # vds-helper
 
-虚拟屏服务源码：由 WorkBuddy 通过 Shizuku 以 uid 2000/root 启动，
+虚拟屏服务源码：由 Workbuddy Agent 通过 Shizuku 以 uid 2000/root 启动，
 创建并持有一块 off-screen VirtualDisplay，写 id/pid/frame.png 到 App 缓存。
 
 构建（Windows / JDK 17 / Android SDK 35）：

@@ -198,9 +198,9 @@ class DemoWbRepository(private val delayMs: Long = 120) : WbRepository {
     override suspend fun exportAccount(uid: String): ExportResult {
         tick()
         val a = accounts.firstOrNull { it.uid == uid }
-            ?: return ExportResult("workbuddy-$uid.json", "[]\n", 0, 1)
+            ?: return ExportResult("workbuddy-agent-$uid.json", "[]\n", 0, 1)
         return ExportResult(
-            fileName = "workbuddy-$uid.json",
+            fileName = "workbuddy-agent-$uid.json",
             content = demoExportJson(listOf(a)),
             exported = 1,
             skipped = 0,
@@ -210,7 +210,7 @@ class DemoWbRepository(private val delayMs: Long = 120) : WbRepository {
     override suspend fun exportAll(): ExportResult {
         tick()
         return ExportResult(
-            fileName = "workbuddy-accounts-demo.json",
+            fileName = "workbuddy-agent-accounts-demo.json",
             content = demoExportJson(accounts),
             exported = accounts.size,
             skipped = 0,

@@ -20,7 +20,7 @@ object NotifyCli {
 
     private const val JS = """
 const args = process.argv.slice(2);
-const title = args[0] || "WorkBuddy";
+const title = args[0] || "Workbuddy Agent";
 const text = args.slice(1).join(" ") || title;
 const token = process.env.WB_BRIDGE_TOKEN || "";
 if (!token) {

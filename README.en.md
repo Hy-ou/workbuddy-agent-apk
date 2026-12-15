@@ -1,10 +1,10 @@
 <p align="center">
   <a href="https://github.com/Hy-ou/workbuddy-agent-apk">
-    <img src="assets/brand/logo.png" width="116" height="116" alt="WorkBuddy" />
+    <img src="assets/brand/logo.png" width="116" height="116" alt="Workbuddy Agent" />
   </a>
 </p>
 
-<h1 align="center">WorkBuddy</h1>
+<h1 align="center">Workbuddy Agent</h1>
 
 <h3 align="center">A Go gateway, an account-pool panel and an agent kernel, all stuffed into one APK</h3>
 
@@ -82,7 +82,7 @@
 | [What it is](#what-it-is) | [Core capabilities](#core-capabilities) | [Screenshots](#screenshots) | [Quick start](#quick-start) |
 | [Tech stack](#tech-stack) | [Architecture and runtime](#architecture-and-runtime) | [Repository layout](#repository-layout) | [Permissions](#permissions) |
 | [Usage notes](#usage-notes) | [Tests and quality](#tests-and-quality) | [Version history](#version-history) | [Known limitations](#known-limitations) |
-| [Downloads and releases](#downloads-and-releases) | [Contributing](#contributing) | [Credits and license](#credits-and-license) | [⬆ Back to top](#workbuddy) |
+| [Downloads and releases](#downloads-and-releases) | [Contributing](#contributing) | [Credits and license](#credits-and-license) | [⬆ Back to top](#workbuddy-agent) |
 
 ---
 
@@ -248,7 +248,7 @@ flowchart LR
 
 ```bash
 # Download the matching APK from the Releases page, then install it
-adb install -r WorkBuddy-3.14.0.apk
+adb install -r Workbuddy-Agent-3.15.0.apk
 ```
 
 On first launch the embedded gateway starts automatically (`127.0.0.1:7863`); sign in on the "Accounts" page to add accounts
@@ -313,7 +313,7 @@ The first launch extracts the kernel tree into `files/dsh` (about 188 MB of inte
 | Item | Version |
 |---|---|
 | App package | `com.workbuddy2api.panel` |
-| App version | **3.14.0** (versionCode 39) |
+| App version | **3.15.0** (versionCode 40) |
 | minSdk / targetSdk / compileSdk | 24 / 35 / 35 |
 | ABI | `arm64-v8a`, `x86_64` |
 | Kotlin | 2.0.21 |
@@ -498,8 +498,8 @@ The APK is about 103 / 114 MiB (over GitHub's 100 MB per-file limit), so it is *
 
 | Asset | Size | Notes |
 |---|---|---|
-| `WorkBuddy-3.14.0.apk` | 102.8 MiB | Release build, `adb install -r` is all it takes |
-| `WorkBuddy-3.14.0-debug.apk` | 114.0 MiB | Debug build (`run-as`, WebView remote debugging) |
+| `Workbuddy-Agent-3.15.0.apk` | 102.9 MiB | Release build, `adb install -r` is all it takes |
+| `Workbuddy-Agent-3.15.0-debug.apk` | 114.3 MiB | Debug build (`run-as`, WebView remote debugging) |
 | `SHA256SUMS` | — | Checksums |
 
 ```bash
@@ -508,7 +508,7 @@ gh release download -R Hy-ou/workbuddy-agent-apk -p "*.apk"
 # or open https://github.com/Hy-ou/workbuddy-agent-apk/releases/latest in a browser
 
 sha256sum -c SHA256SUMS
-adb install -r WorkBuddy-3.14.0.apk
+adb install -r Workbuddy-Agent-3.15.0.apk
 ```
 
 The release process is described in [release/README.md](release/README.md); the upload script is

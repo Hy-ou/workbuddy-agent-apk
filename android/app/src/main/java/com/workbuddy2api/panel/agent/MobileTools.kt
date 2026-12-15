@@ -122,10 +122,10 @@ object MobileTools {
             "vkey", "虚拟按键" -> return@withContext vkey(context, command)
         }
         if (!isReady(context)) {
-            return@withContext failure("无障碍服务未连接：请到「设置 → 无障碍」里开启 WorkBuddy 助手")
+            return@withContext failure("无障碍服务未连接：请到「设置 → 无障碍」里开启 Workbuddy Agent 助手")
         }
         val service = WbAccessibilityService.instance
-            ?: return@withContext failure("无障碍服务未连接：请到「设置 → 无障碍」里开启 WorkBuddy 助手")
+            ?: return@withContext failure("无障碍服务未连接：请到「设置 → 无障碍」里开启 Workbuddy Agent 助手")
         when (tool) {
             "screen", "截图", "界面" -> success(service.dumpScreen())
             "tap", "click", "点击" -> tap(service, command)
@@ -141,7 +141,7 @@ object MobileTools {
 
     /** 发通知：不依赖无障碍，也不需要 Shizuku。 */
     private fun notify(context: Context, command: JsonObject): String {
-        val title = command.string("title") ?: "WorkBuddy"
+        val title = command.string("title") ?: "Workbuddy Agent"
         val text = command.string("text") ?: command.string("body") ?: ""
         if (text.isBlank()) return failure("notify 需要 text 字段（通知正文）")
         val ok = com.workbuddy2api.panel.util.NotificationCenter.post(context, title, text)

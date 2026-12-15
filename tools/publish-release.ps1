@@ -16,6 +16,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+$version = $Tag -replace '^v', ''
 if (-not $ApkDir) { $ApkDir = Join-Path $root "release" }
 if (-not $NotesFile) {
     # 支持 RELEASE_NOTES-v3.7.1.md 与 RELEASE_NOTES-3.7.1.md 两种命名
@@ -69,6 +70,12 @@ foreach ($line in Get-Content $sumsFile) {
     $apks += $file
 }
 
+# 只上传当前版本 APK 和校验表，别把历史版本全塞进新 Release。
+$pattern = '(^|[-_])' + [regex]::Escape($version) + '(-debug)?\.apk$'
+$uploadApks = @($apks | Where-Object { (Split-Path -Leaf $_) -match $pattern })
+if (-not $uploadApks) { throw "找不到 $Tag 对应的 APK：$ApkDir" }
+$uploadAssets = @($uploadApks) + @($sumsFile)
+
 # ---- 2) 发布 ----
 $gh = Get-Command gh -ErrorAction SilentlyContinue
 if (-not $gh) {
@@ -77,9 +84,10 @@ if (-not $gh) {
     Write-Host "  1) 创建 Release："
     Write-Host "     curl -X POST -H `"Authorization: Bearer `$env:GITHUB_TOKEN`" \\"
     Write-Host "       https://api.github.com/repos/$Repo/releases \\"
-    Write-Host "       -d '{`"tag_name`":`"$Tag`",`"name`":`"WorkBuddy $Tag`",`"body`":`"见 release/RELEASE_NOTES.md`"}'"
+    Write-Host "       -d '{`"tag_name`":`"$Tag`",`"name`":`"Workbuddy Agent $version`",`"body`":`"见 release/RELEASE_NOTES.md`"}'"
     Write-Host "  2) 上传附件（<ID> 为上一步返回的 id）："
-    foreach ($apk in $apks) {
+    foreach ($asset in $uploadAssets) {
+        $apk = $asset
         $n = Split-Path -Leaf $apk
         Write-Host "     curl -X POST -H `"Authorization: Bearer `$env:GITHUB_TOKEN`" -H `"Content-Type: application/octet-stream`" \\"
         Write-Host "       --data-binary `"@$apk`" `"https://uploads.github.com/repos/$Repo/releases/<ID>/assets?name=$n`""
@@ -88,8 +96,8 @@ if (-not $gh) {
 }
 
 if ($DryRun) {
-    Write-Host "[dry-run] gh release create $Tag -R $Repo --notes-file $NotesFile"
-    foreach ($apk in $apks) { Write-Host "[dry-run] gh release upload $Tag $apk -R $Repo --clobber" }
+    Write-Host "[dry-run] gh release create $Tag -R $Repo --title `"Workbuddy Agent $version`" --notes-file $NotesFile"
+    foreach ($asset in $uploadAssets) { Write-Host "[dry-run] gh release upload $Tag $asset -R $Repo --clobber" }
     exit 0
 }
 
@@ -103,9 +111,9 @@ if ($exists) {
     Write-Host "Release $Tag 已存在，更新附件…"
 } else {
     Write-Host "创建 Release $Tag …"
-    & gh release create $Tag -R $Repo --title "WorkBuddy $Tag" --notes-file $NotesFile
+    & gh release create $Tag -R $Repo --title "Workbuddy Agent $version" --notes-file $NotesFile
     if ($LASTEXITCODE -ne 0) { throw "gh release create 失败" }
 }
-& gh release upload $Tag @apks -R $Repo --clobber
+& gh release upload $Tag @uploadAssets -R $Repo --clobber
 if ($LASTEXITCODE -ne 0) { throw "gh release upload 失败" }
 Write-Host "完成：https://github.com/$Repo/releases/tag/$Tag"

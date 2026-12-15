@@ -106,7 +106,7 @@ public final class Server {
             int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
                     | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY;
             VirtualDisplay display = dm.createVirtualDisplay(
-                    "WorkBuddy 虚拟屏", sWidth, sHeight, dpi, reader.getSurface(), flags);
+                    "Workbuddy Agent 虚拟屏", sWidth, sHeight, dpi, reader.getSurface(), flags);
             if (display == null || display.getDisplay() == null) {
                 System.err.println("createVirtualDisplay failed");
                 return;

@@ -52,7 +52,7 @@ private val REFRESH_LABELS = listOf("3s", "5s", "10s", "30s")
 private val REFRESH_SECONDS = listOf(3, 5, 10, 30)
 
 /** 应用自身版本号（与 build.gradle.kts 的 versionName 保持一致）。 */
-private const val APP_VERSION = "3.9.3"
+private const val APP_VERSION = "3.15.0"
 
 /**
  * 设置页：连接信息 / 外观 / 刷新间隔 / 二级功能入口 / 关于。
@@ -72,6 +72,7 @@ fun SettingsScreen(
     onOpenVirtualScreen: () -> Unit,
     onDisconnect: () -> Unit,
     onThemeChange: (String) -> Unit,
+    onIconStyleChange: (String) -> Unit,
     onRefreshChange: (Int) -> Unit,
     onAssistantModeChange: (String) -> Unit,
 ) {
@@ -150,6 +151,20 @@ fun SettingsScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = "选择「跟随系统」后，App 会随系统深色模式自动切换。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.ink3,
+                )
+                Spacer(Modifier.height(12.dp))
+                FieldLabel("应用图标")
+                Spacer(Modifier.height(2.dp))
+                FilterChips(
+                    labels = listOf("黑色", "白色"),
+                    selectedIndex = if (session.iconStyle == "white") 1 else 0,
+                    onSelect = { onIconStyleChange(if (it == 1) "white" else "black") },
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "切换桌面图标样式，部分启动器需要稍等或重新进入桌面后刷新。",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.ink3,
                 )
@@ -249,7 +264,7 @@ fun SettingsScreen(
                 InfoRow(label = "数据来源", value = if (repo.isDemo) "本地演示数据" else "自建服务器", mono = false)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "WorkBuddy 面板的 Android 原生客户端：手机优先的单列卡片布局，只为替代网页版面板而做。" +
+                    text = "Workbuddy Agent 面板的 Android 原生客户端：手机优先的单列卡片布局，只为替代网页版面板而做。" +
                         "所有数据都通过本机或自建服务器的 /panel/api 接口获取，不经过任何第三方。",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.ink3,

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">WorkBuddy</string>
-    <string name="wb_accessibility_service_label">WorkBuddy 屏幕助手</string>
+    <string name="app_name">Workbuddy Agent</string>
+    <string name="wb_accessibility_service_label">Workbuddy Agent 屏幕助手</string>
 </resources>

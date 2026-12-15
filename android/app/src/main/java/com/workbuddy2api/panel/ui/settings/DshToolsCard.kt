@@ -180,7 +180,7 @@ fun DshToolsCard(modifier: Modifier = Modifier) {
                 onClick = {
                     val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US)
                         .format(java.util.Date())
-                    exportLauncher.launch("WorkBuddy-backup-$stamp.zip")
+                    exportLauncher.launch("Workbuddy-Agent-backup-$stamp.zip")
                 },
                 modifier = Modifier.weight(1f),
             )

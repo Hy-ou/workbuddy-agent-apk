@@ -172,7 +172,7 @@ try {
     try {
         $count = 0
         $cleanPatchLines = @(
-            '# WorkBuddy-managed-patch: v2',
+            '# Workbuddy Agent managed patch: v2',
             '# 一体化 APK 的 DSH 兼容补丁：禁用移动端不需要/缺依赖的插件，模型提供方走本地网关',
             '- id: bash-sandbox', '  disabled: true',
             '- id: pwsh-sandbox', '  disabled: true',

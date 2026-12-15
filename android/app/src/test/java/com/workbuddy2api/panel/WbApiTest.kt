@@ -283,7 +283,7 @@ class WbApiTest {
         )
         val repo = RemoteWbRepository(server.url("/").toString(), "k")
         val res = repo.exportAccount("u-1")
-        assertEquals("workbuddy-u-1.json", res.fileName)
+        assertEquals("workbuddy-agent-u-1.json", res.fileName)
         assertEquals(0, res.exported)
         assertEquals(0, res.skipped)
         assertEquals("/panel/api/accounts/u-1/export", server.takeRequest().path)
