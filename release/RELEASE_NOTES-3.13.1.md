@@ -60,4 +60,4 @@ adb install -r WorkBuddy-3.13.1.apk
 单实例应用（微信等）启动到虚拟屏后真机窗口会被移走；`FLAG_SECURE` 页面截图黑屏；
 目标 App 自己的跨应用跳转（例如 License 检查打开 Play 商店）可能落到真机；
 不要用虚拟屏做支付、转账等敏感操作。详见
-[docs/virtual-display.md](../docs/virtual-display.md)。
+`docs/virtual-display.md`（已移除）。

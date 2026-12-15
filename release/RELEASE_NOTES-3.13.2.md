@@ -47,4 +47,4 @@ adb install -r WorkBuddy-3.13.2.apk
 - 调试包：`WorkBuddy-3.13.2-debug.apk`（128.0 MB）
 - SHA-256 见 `SHA256SUMS`
 
-详见 [docs/virtual-display.md](../docs/virtual-display.md)。
+详见 `docs/virtual-display.md`（已移除）。

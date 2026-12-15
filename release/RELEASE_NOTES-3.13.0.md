@@ -39,7 +39,7 @@ Agent 现在可以在一块**不对应物理屏幕**的 Android 显示里运行 
 - 卸载 App 时若虚拟屏仍开着，系统设置会保留；可在开发者选项关闭，或
   `settings delete global overlay_display_devices`。
 
-完整说明：[docs/virtual-display.md](../docs/virtual-display.md)
+完整说明：`docs/virtual-display.md`（已移除）
 
 ### 版本与验证
 

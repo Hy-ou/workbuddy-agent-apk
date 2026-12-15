@@ -44,7 +44,7 @@
 - 关屏 8 分钟：未加白名单时 `cgroup.freeze=1`、`/healthz` 超时、wakelock 变 `DISABLED`（复现）；
 - 解锁：`cgroup.freeze=0`、`/healthz` 立即 200、wakelock 自动恢复（自愈）。
 
-详细复现与验证命令见 `docs/troubleshooting.md` 第 12 节。
+详细复现与验证命令见 `docs/troubleshooting.md`（已移除）第 12 节。
 
 ### 版本
 

@@ -588,7 +588,7 @@ WebView 往往不重载，`onPageFinished` 不会再来，只靠它清理会漏�
 
 **验证**（Redmi M332BF / Android 17）：`types=0x40000000`（specialUse）、`PARTIAL_WAKE_LOCK 'wb:gateway'`
 已持有；关屏 8 分钟复现 `cgroup.freeze=1` + `/healthz` 超时，解锁后 `freeze=0`、`/healthz` 立即 200。
-HyperOS 仍需把省电策略设为「无限制」，完整复现与验证步骤见 `docs/troubleshooting.md` 第 12 节。
+HyperOS 仍需把省电策略设为「无限制」，完整复现与验证步骤见 `docs/troubleshooting.md`（已移除）第 12 节。
 
 ---
 
@@ -816,7 +816,7 @@ Activity；有 `picker result ... uris=N` → 宿主侧已通。
    模型只能按 Linux 桌面习惯猜，猜错即报错，还会原样重试。
 
 **选择**：写成插件而不是 Agent 预设 —— 预设只能在已有插件里挑组合，既造不出 shell 通道，
-也无法把随环境变化的运行时事实写进提示词（对比见 docs/mobile-agent-plugin.md）。
+也无法把随环境变化的运行时事实写进提示词（对比见 `docs/mobile-agent-plugin.md`，已移除）。
 
 - **插件本体** `android/dsh/assets/dsh-plugins/wb-mobile/`（零依赖 ESM，只 import `node:`）：
   - `wb_sh`：`/system/bin/sh -c`，返回 exitCode/stdout/stderr/timedOut，48 KB 输出上限 + 溢出 spill；
