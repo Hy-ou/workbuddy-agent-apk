@@ -254,47 +254,95 @@ class WbApiTest {
         assertTrue(req.body.readUtf8().contains("\"concurrency\":3"))
     }
 
-    @Test fun exportAllParsesFilenameAndCounts() = runBlocking {
-        // 与服务端 internal/panel/export.go 的 contracts 对齐：文件名走 Content-Disposition，
-        // 数量走 X-Exported-Count / X-Skipped-Count。
+    @Test fun exportAllUsesUpstreamV116BatchApiAndUnwrapsAccounts() = runBlocking {
+        // 网关 v1.16：先 overview 取 UID，再 POST accounts/export {"uids":[...]}，
+        // 返回 {"accounts":[...]}；客户端须拆掉包装层，写成可直接再导入的凭证数组。
         server.enqueue(
-            MockResponse()
-                .setHeader("Content-Type", "application/json; charset=utf-8")
-                .setHeader("Content-Disposition", "attachment; filename=\"workbuddy-accounts-20261106-001500.json\"")
-                .setHeader("X-Exported-Count", "6")
-                .setHeader("X-Skipped-Count", "1")
-                .setBody("[{\"auth\":{\"accessToken\":\"a\"}}]"),
+            MockResponse().setHeader("Content-Type", "application/json")
+                .setBody("{\"accounts\":[{\"uid\":\"u1\"},{\"uid\":\"u2\"}]}"),
+        )
+        server.enqueue(
+            MockResponse().setHeader("Content-Type", "application/json")
+                .setBody("{\"accounts\":[{\"auth\":{\"accessToken\":\"a\"}},{\"auth\":{\"accessToken\":\"b\"}}]}"),
         )
         val repo = RemoteWbRepository(server.url("/").toString(), "k")
         val res = repo.exportAll()
-        assertEquals("workbuddy-accounts-20261106-001500.json", res.fileName)
-        assertEquals(6, res.exported)
-        assertEquals(1, res.skipped)
-        assertTrue(res.content.contains("accessToken"))
-        val req = server.takeRequest()
-        assertEquals("/panel/api/accounts/export", req.path)
-        assertEquals("Bearer k", req.getHeader("Authorization"))
+        assertEquals("workbuddy-agent-accounts.json", res.fileName)
+        assertEquals(2, res.exported)
+        assertEquals(0, res.skipped)
+        assertTrue(res.content.startsWith("[{\"auth\":{\"accessToken\":\"a\"}}"))
+        assertFalse(res.content.contains("\"accounts\""))
+
+        val overviewReq = server.takeRequest()
+        assertEquals("GET", overviewReq.method)
+        assertEquals("/panel/api/overview", overviewReq.path)
+
+        val exportReq = server.takeRequest()
+        assertEquals("POST", exportReq.method)
+        assertEquals("/panel/api/accounts/export", exportReq.path)
+        assertEquals("Bearer k", exportReq.getHeader("Authorization"))
+        val sent = exportReq.body.readUtf8()
+        assertTrue(sent.contains("\"uids\""))
+        assertTrue(sent.contains("\"u1\""))
+        assertTrue(sent.contains("\"u2\""))
     }
 
-    @Test fun exportAccountFallsBackToLocalFilename() = runBlocking {
-        // 没有 Content-Disposition（中间层剥头）时用本地兜底名，文件名为空会让 SAF 无法保存。
+    @Test fun exportAllWithEmptyPoolReturnsEmptyArrayWithoutCallingExport() = runBlocking {
         server.enqueue(
-            MockResponse().setHeader("Content-Type", "application/json").setBody("{\"auth\":{}}"),
+            MockResponse().setHeader("Content-Type", "application/json").setBody("{\"accounts\":[]}"),
+        )
+        val repo = RemoteWbRepository(server.url("/").toString(), "k")
+        val res = repo.exportAll()
+        assertEquals("workbuddy-agent-accounts.json", res.fileName)
+        assertEquals("[]", res.content)
+        assertEquals(0, res.exported)
+        assertEquals("/panel/api/overview", server.takeRequest().path)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun exportAccountUsesUpstreamV116BatchApiAndWritesSingleCredential() = runBlocking {
+        server.enqueue(
+            MockResponse().setHeader("Content-Type", "application/json")
+                .setBody("{\"accounts\":[{\"auth\":{\"accessToken\":\"a\"}}]}"),
         )
         val repo = RemoteWbRepository(server.url("/").toString(), "k")
         val res = repo.exportAccount("u-1")
         assertEquals("workbuddy-agent-u-1.json", res.fileName)
-        assertEquals(0, res.exported)
+        assertEquals(1, res.exported)
         assertEquals(0, res.skipped)
-        assertEquals("/panel/api/accounts/u-1/export", server.takeRequest().path)
+        assertEquals("{\"auth\":{\"accessToken\":\"a\"}}", res.content)
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/panel/api/accounts/export", req.path)
+        val sent = req.body.readUtf8()
+        assertTrue(sent.contains("\"uids\":[\"u-1\"]"))
     }
 
-    @Test fun exportOnOldGatewaySurfacesHttpError() = runBlocking {
-        // 旧网关没有 /export 路由：必须是 WbHttpException，UI 才能提示「升级网关」。
+    @Test fun exportFallsBackToLegacyGetOnOlderRemoteGateway() = runBlocking {
+        // 远程模式仍可连旧网关：新 POST 路由 404 时回落旧 GET 接口。
+        server.enqueue(MockResponse().setResponseCode(404).setBody("404 page not found"))
+        server.enqueue(
+            MockResponse().setHeader("Content-Type", "application/json")
+                .setBody("[{\"auth\":{\"accessToken\":\"legacy\"}}]"),
+        )
+        val repo = RemoteWbRepository(server.url("/").toString(), "k")
+        val res = repo.exportAccount("u-1")
+        assertEquals("workbuddy-agent-u-1.json", res.fileName)
+        assertEquals(1, res.exported)
+        assertTrue(res.content.contains("legacy"))
+        assertEquals("POST", server.takeRequest().method)
+        val legacy = server.takeRequest()
+        assertEquals("GET", legacy.method)
+        assertEquals("/panel/api/accounts/u-1/export", legacy.path)
+    }
+
+    @Test fun exportOnGatewayWithoutAnyExportRouteSurfacesHttpError() = runBlocking {
+        // 新、旧导出路由都不存在：必须抛 WbHttpException，不能伪装成空导出。
+        server.enqueue(MockResponse().setResponseCode(404).setBody("404 page not found"))
         server.enqueue(MockResponse().setResponseCode(404).setBody("404 page not found"))
         val repo = RemoteWbRepository(server.url("/").toString(), "k")
         try {
-            repo.exportAll()
+            repo.exportAccount("u-1")
             fail("expected WbHttpException")
         } catch (e: WbHttpException) {
             assertEquals(404, e.status)

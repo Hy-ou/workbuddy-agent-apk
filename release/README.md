@@ -1,18 +1,18 @@
 # 安装包（通过 GitHub Releases 分发）
 
-APK 体积约 103 / 114 MB，超出 git 仓库的合理承载（GitHub 单文件 100 MB 硬限制），
+APK 体积约 117 / 130 MB，超出 git 仓库的合理承载（GitHub 单文件 100 MB 硬限制），
 因此**不入库**，作为 [GitHub Releases](../../releases) 附件发布。仓库里只保留校验值与发布说明。
 
 | 附件 | 大小 | 说明 |
 |---|---|---|
-| `Workbuddy-Agent-3.15.0.apk` | 102.9 MB | 正式包（release，debug 签名，可直接安装） |
-| `Workbuddy-Agent-3.15.0-debug.apk` | 114.3 MB | 调试包（可用 `run-as`、WebView 远程调试） |
+| `Workbuddy-Agent-3.16.0.apk` | 116.9 MB | 正式包（release，debug 签名，可直接安装） |
+| `Workbuddy-Agent-3.16.0-debug.apk` | 129.6 MB | 调试包（可用 `run-as`、WebView 远程调试） |
 | `SHA256SUMS` | — | 各版本 APK 的 SHA-256 校验值 |
 
-> 本目录下的 `Workbuddy-Agent-3.15.0*.apk` 为本地构建产物；上传到 Releases 后才可通过下面的链接下载。
+> 本目录下的 `Workbuddy-Agent-3.16.0*.apk` 为本地构建产物；上传到 Releases 后才可通过下面的链接下载。
 >
-> **3.15.0（2026-12-15）**：修复日志/总览时间按 UTC 显示的问题；应用更名为 Workbuddy Agent；
-> 首次打开/更新后显示官方渠道提示（GitHub 仓库、GitHub 主页、B 站），设置里可切换黑色/白色桌面图标。校验值见 `SHA256SUMS`。
+> **3.16.0（2026-12-21）**：内置 Go 网关同步到 yreidev/workbuddy2api-panel **v1.16.0**，保留并适配本 fork 的 DSH 脱敏/取证等修改；
+> 凭证导出改接新批量接口并兼容旧远程网关；网关改用 Go 1.26 构建并强制 16 KB 页对齐。详见 `RELEASE_NOTES-3.16.0.md`，校验值见 `SHA256SUMS`。
 
 ## 下载
 
@@ -21,16 +21,16 @@ APK 体积约 103 / 114 MB，超出 git 仓库的合理承载（GitHub 单文件
 **GitHub CLI**
 
 ```bash
-gh release download v3.15.0 -R Hy-ou/workbuddy-agent-apk -p "*.apk"
-gh release download v3.15.0 -R Hy-ou/workbuddy-agent-apk -p "SHA256SUMS"
+gh release download v3.16.0 -R Hy-ou/workbuddy-agent-apk -p "*.apk"
+gh release download v3.16.0 -R Hy-ou/workbuddy-agent-apk -p "SHA256SUMS"
 ```
 
 **curl（公开仓库，无需登录）**
 
 ```bash
-BASE=https://github.com/Hy-ou/workbuddy-agent-apk/releases/download/v3.15.0
-curl -LO $BASE/Workbuddy-Agent-3.15.0.apk
-curl -LO $BASE/Workbuddy-Agent-3.15.0-debug.apk
+BASE=https://github.com/Hy-ou/workbuddy-agent-apk/releases/download/v3.16.0
+curl -LO $BASE/Workbuddy-Agent-3.16.0.apk
+curl -LO $BASE/Workbuddy-Agent-3.16.0-debug.apk
 curl -LO $BASE/SHA256SUMS
 ```
 
@@ -38,9 +38,9 @@ curl -LO $BASE/SHA256SUMS
 
 ```bash
 sha256sum -c SHA256SUMS                      # Linux / macOS / Git Bash
-# Get-FileHash .\Workbuddy-Agent-3.15.0.apk -Algorithm SHA256   # Windows PowerShell
+# Get-FileHash .\Workbuddy-Agent-3.16.0.apk -Algorithm SHA256   # Windows PowerShell
 
-adb install -r Workbuddy-Agent-3.15.0.apk
+adb install -r Workbuddy-Agent-3.16.0.apk
 ```
 
 debug 包与 release 包同签名，可互相覆盖安装，无需卸载。
@@ -57,15 +57,15 @@ debug 包与 release 包同签名，可互相覆盖安装，无需卸载。
 
    ```powershell
    gradle -p android assembleRelease assembleDebug
-   Copy-Item android/app/build/outputs/apk/release/app-release.apk release/Workbuddy-Agent-3.15.0.apk
-   Copy-Item android/app/build/outputs/apk/debug/app-debug.apk     release/Workbuddy-Agent-3.15.0-debug.apk
+   Copy-Item android/app/build/outputs/apk/release/app-release.apk release/Workbuddy-Agent-3.16.0.apk
+   Copy-Item android/app/build/outputs/apk/debug/app-debug.apk     release/Workbuddy-Agent-3.16.0-debug.apk
    ```
 
 2. 更新本目录的 `SHA256SUMS` 与 `RELEASE_NOTES-<version>.md` 并提交。
 3. 打 tag 并上传附件：
 
    ```powershell
-   pwsh tools/publish-release.ps1 -Tag v3.15.0 -Repo Hy-ou/workbuddy-agent-apk
+   pwsh tools/publish-release.ps1 -Tag v3.16.0 -Repo Hy-ou/workbuddy-agent-apk
    ```
 
    脚本会先校验 SHA-256，再调用 `gh release create/upload`；没有 `gh` 时会打印等价的 `curl` 命令。

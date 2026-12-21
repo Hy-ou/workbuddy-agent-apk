@@ -5,8 +5,8 @@ import kotlinx.serialization.json.JsonObject
 /**
  * 账号凭证导出的结果。
  *
- * [content] 是网关原样返回的 JSON 文本（含明文 token），由调用方写入用户选择的文件；
- * [fileName] 优先取服务端 `Content-Disposition`，批量导出带时间戳。
+ * [content] 是可直接再导入网关的凭证 JSON（单号为对象、全量为数组，含明文 token），
+ * 由调用方写入用户选择的文件；[fileName] 为本地生成的保存文件名。
  */
 data class ExportResult(
     val fileName: String,
@@ -71,15 +71,17 @@ interface WbRepository {
     /**
      * 导出一个账号的凭证 JSON（与网关 `auths/workbuddy-*.json` 同构，可直接放回 auths/ 目录）。
      *
-     * 与服务端 `GET /panel/api/accounts/{uid}/export` 一致：**内容含 accessToken /
-     * refreshToken 明文**，只能落进用户自己选的文件，不要写日志、不要缓存。
+     * 网关 v1.16 走 `POST /panel/api/accounts/export {"uids":[uid]}`，取回包
+     * `accounts[0]` 解包后写入；旧版网关回落 `GET /panel/api/accounts/{uid}/export`。
+     * **内容含 accessToken / refreshToken 明文**，只能落进用户自己选的文件，不要写日志、不要缓存。
      */
     suspend fun exportAccount(uid: String): ExportResult
 
     /**
      * 批量导出全部账号凭证为单个 JSON 数组（元素与单账号导出一致）。
      *
-     * 与服务端 `GET /panel/api/accounts/export` 一致；凭证为空等异常账号计入 skipped。
+     * 网关 v1.16 先取 overview 的 UID 列表，再 `POST /panel/api/accounts/export` 批量导出，
+     * 拆掉 `accounts` 包装层写成数组；旧版网关回落 `GET /panel/api/accounts/export`。
      */
     suspend fun exportAll(): ExportResult
 

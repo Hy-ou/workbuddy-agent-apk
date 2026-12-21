@@ -33,7 +33,12 @@ $root = $SourceRoot
 # 溯源：把 Go 源码仓库的提交号打进日志。libwb2api.so 是 .gitignore 的构建产物，
 # 出来后没法和面板仓库的版本对上，排障时"这个 APK 用的是哪版网关"要能一眼看出来。
 $srcRev = ""
-try { $srcRev = (& git -C $root rev-parse --short HEAD 2>$null) } catch { }
+try {
+    $srcRev = (& git -C $root rev-parse --short HEAD 2>$null)
+    # 同步上游后的工作树改动尚未提交时，HEAD 仍是旧提交号；打上 -dirty 标记避免溯源误导。
+    $dirty = @(& git -C $root status --porcelain --untracked-files=no 2>$null)
+    if ($dirty.Count -gt 0) { $srcRev += "-dirty" }
+} catch { }
 Write-Host "Go 源码：$root (rev=$srcRev)"
 
 $jni = Join-Path $PSScriptRoot "app\src\main\jniLibs"
@@ -73,7 +78,9 @@ foreach ($t in $targets) {
     # 必须 cd 进 Go 源码根再 build：go build 以**当前目录**定位 module，
     # 传绝对包路径也不会去包所在目录找 go.mod（从 APK 仓库根执行会报 cannot find main module）。
     Push-Location $root
-    & go build -trimpath -tags timetzdata -ldflags "-s -w" -o $out ".\cmd\server"
+    # 16 KB page alignment：Android 15+ 的 16 KB 页设备要求 ELF LOAD 段按 0x4000 对齐，
+    # 否则原生库可能被拒载。经 cgo 外部链接器把 max-page-size 传给 NDK 的 ld.lld。
+    & go build -trimpath -tags timetzdata -ldflags "-s -w -extldflags=-Wl,-z,max-page-size=16384" -o $out ".\cmd\server"
     $code = $LASTEXITCODE
     Pop-Location
     if ($code -ne 0) { throw "构建失败：$($t.Abi)" }

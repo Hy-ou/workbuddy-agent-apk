@@ -15,7 +15,8 @@
 | libffi | 3.4 | MIT | `libffi.so` |
 | zlib | 1.3 | Zlib | `libz_1.so` |
 | libc++ | LLVM | Apache-2.0 WITH LLVM-exception | `libc++_shared.so` |
-| Go 标准库 / workbuddy2api 网关 | — | MIT / BSD-3-Clause | `libwb2api.so` |
+| Go 标准库 | 1.26 | BSD-3-Clause | 链接进 `libwb2api.so` |
+| workbuddy2api-panel 网关（yreidev v1.16.0 + 本 fork 修改） | 1.16.0 | AGPL-3.0-only（上游原有 MIT 部分见其 NOTICE） | `libwb2api.so`（arm64-v8a / x86_64）；许可全文与署名见 [`third_party/workbuddy2api-panel/`](third_party/workbuddy2api-panel/) |
 
 ## 随 APK 分发的内核树（`assets/payload-dsh.zip` 解压后）
 
@@ -30,8 +31,8 @@
 |---|---|---|
 | [Sliverkiss/workbuddy2api](https://github.com/Sliverkiss/workbuddy2api) | MIT | 网关原始实现 |
 | [linguo2625469/workbuddy2api-panel](https://github.com/linguo2625469/workbuddy2api-panel) | MIT | 网关与管理面板 |
+| [yreidev/workbuddy2api-panel](https://github.com/yreidev/workbuddy2api-panel) | AGPL-3.0-only（自 v1.4.0 起） | 当前内置网关/面板基线 v1.16.0；本项目在其上保留 DSH 指纹脱敏、拦截取证落盘、启动补签到等本地修改。对应修改后源码见 [Hy-ou/workbuddy2api-panel · sync/yreidev-v1.16.0](https://github.com/Hy-ou/workbuddy2api-panel/tree/sync/yreidev-v1.16.0) |
 | [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) | MIT | Agent 内核 |
 | [woaiys3/deepseek-harness-android-app](https://github.com/woaiys3/deepseek-harness-android-app) | MIT | Android 运行时打包思路与兼容补丁 |
 
-> 说明：本仓库不包含上述项目的完整源码副本，仅通过构建脚本生成二进制/资产；
-> 内核树仅应用 Android 兼容补丁（见 `android/dsh/kernel-patches-0.3.0-rc.2`），并替换 `dshhome/cordis.patch.yml`（应用级配置）；各包原始 LICENSE 随内核树保留。
+> 说明：本仓库不包含上述项目的完整源码副本，仅通过构建脚本生成二进制/资产；网关源码在同级 `workbuddy2api-panel` 仓库（当前同步基线为 yreidev v1.16.0 加本地修改）。分发包含该网关二进制的 APK 时，须遵守 AGPL-3.0-only 源码提供义务及上游 NOTICE 的保留声明、说明文档/界面署名、不得冒充原版等附加条款；对应许可全文与 NOTICE 已随仓库保存在 `third_party/workbuddy2api-panel/`。内核树仅应用 Android 兼容补丁（见 `android/dsh/kernel-patches-0.3.0-rc.2`），并替换 `dshhome/cordis.patch.yml`（应用级配置）；各包原始 LICENSE 随内核树保留。

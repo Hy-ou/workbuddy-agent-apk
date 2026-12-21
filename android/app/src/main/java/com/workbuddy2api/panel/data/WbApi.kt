@@ -61,10 +61,7 @@ class WbApi(baseUrl: String, private val apiKey: String) : Closeable {
 
     suspend fun get(path: String, timeoutSec: Long = 60): String = execute(path, null, timeoutSec)
 
-    /**
-     * 需要读响应头的 GET（账号凭证导出：`Content-Disposition` 给文件名，
-     * `X-Exported-Count` / `X-Skipped-Count` 给数量）。body 仍按字符串返回。
-     */
+    /** 兼容旧版网关的原始 GET（账号凭证导出回落路径）；body 按字符串返回。 */
     suspend fun getRaw(path: String, timeoutSec: Long = 120): WbRawResponse = withContext(Dispatchers.IO) {
         val url = if (path.startsWith("http://") || path.startsWith("https://")) path
         else root.trimEnd('/') + "/" + path.trimStart('/')

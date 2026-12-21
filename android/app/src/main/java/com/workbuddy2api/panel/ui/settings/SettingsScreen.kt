@@ -52,7 +52,7 @@ private val REFRESH_LABELS = listOf("3s", "5s", "10s", "30s")
 private val REFRESH_SECONDS = listOf(3, 5, 10, 30)
 
 /** 应用自身版本号（与 build.gradle.kts 的 versionName 保持一致）。 */
-private const val APP_VERSION = "3.15.0"
+private const val APP_VERSION = "3.16.0"
 
 /**
  * 设置页：连接信息 / 外观 / 刷新间隔 / 二级功能入口 / 关于。
@@ -262,10 +262,12 @@ fun SettingsScreen(
                     mono = true,
                 )
                 InfoRow(label = "数据来源", value = if (repo.isDemo) "本地演示数据" else "自建服务器", mono = false)
+                InfoRow(label = "内置网关", value = "workbuddy2api-panel 1.16.0", mono = false)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Workbuddy Agent 面板的 Android 原生客户端：手机优先的单列卡片布局，只为替代网页版面板而做。" +
-                        "所有数据都通过本机或自建服务器的 /panel/api 接口获取，不经过任何第三方。",
+                    text = "Workbuddy Agent 是面向手机的原生客户端与本地网关集成，并非上游官方发布。" +
+                        "内置网关基于 yreidev/workbuddy2api-panel 1.16.0（AGPL-3.0-only），并包含本项目 fork 的本地修改：" +
+                        "https://github.com/yreidev/workbuddy2api-panel 。数据只通过本机或你自建服务器的接口获取。",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.ink3,
                 )

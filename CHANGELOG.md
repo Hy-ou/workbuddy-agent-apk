@@ -5,6 +5,61 @@
 
 ---
 
+## 3.16.0 — 2026-12-21
+
+### 内置网关同步 yreidev/workbuddy2api-panel v1.16.0
+
+- 面板源码仓库分支 `sync/yreidev-v1.16.0` 已提交并推送到公开 fork（提交 `ffad450`），以 `yreidev/workbuddy2api-panel v1.16.0`
+  （提交 `1fc0c6d`，12-17 正式版）为基线覆盖原 `linguo2625469` 1.13.0-panel 线；原 fork 历史保留在
+  `backup/pre-yreidev-v1.16.0`。同步后上游模块路径为 `github.com/yreidev/workbuddy2api-panel`，`go.mod` 要求 Go 1.26。
+- 上游 v1.10–v1.16 的后端能力进入 APK 内置网关：账号测活/定时测活、按号代理与代理池、每号 RPM/TPM 限额、
+  批量操作、分组与优先级（支持 −99～99）、多平台（Trae 国内、Qoder、商汤小浣熊国内）、多目标模型路由、
+  渠道/分组模型屏蔽、国际版个人号每日签到、Trae 国内签到、官方客户端头与版本对齐（WorkBuddy 国内 5.13.1 /
+  国际 5.12.5、Trae 3.4.36、Qoder 1.1.112）、14024 模型级冷却、DSML 孤立标签清理、刷新令牌防重放等。
+- 原生 Android UI 本次不新增页面；现有总览/账号/任务/日志/设置等入口保持可用，上游新增高级能力主要通过网关 API
+  与内嵌 Web 面板提供（React 前端已 `vite build` 后嵌入 `libwb2api.so`）。新后端账号导出协议已接入原生 UI。
+
+### 保留并适配 Hy-ou fork 定制
+
+- `internal/upstream/sanitize.go`：在上游通用 DSH/品牌净化之外，补回 `@` 路径引用说明段改写
+  （`Relative paths resolve from the …` → `against the root of the workspace`），并把 `Tokens prefixed with @`
+  纳入预检特征，覆盖 system / user / assistant / tool 所有角色；新增 `TestHarnessPathRefRewrittenInEveryRole`。
+- `internal/server/contentblock_dump.go` 与 `cmd/server` 装配：恢复 11-128 内容拦截取证落盘
+  （默认 `<state 同目录>/content-blocks/`、8 MiB/份、保留 20 份），配置项 `logging.content_block_dump_*`；
+  原 `cmd/fingerprint-probe` 二分工具随之恢复并改为新模块路径。
+- `cmd/server/main.go`：恢复启动期 state/auth 目录可写自检、5 秒宽限后的启动全量补签到（受 `schedule.checkin_enabled` 控制）；
+  内容拦截取证配置进入需重启字段清单。上游已把 global 目录探测改为仅企业号走企业端点，旧 fork 的“个人号跳过失效企业端点”
+  逻辑由上游取代，不再重复移植；保留 `httperr.go` 的 HTML 错误页折叠用于 `/v3/config` 与企业目录错误信息。
+- 原 fork 的凭证导出/导入增强由上游新版批量导出 + 文件导入兼容覆盖，未重复叠加旧路由实现。
+
+### Android 客户端适配与构建
+
+- `RemoteRepository.exportAccount/exportAll` 改接 `POST /panel/api/accounts/export {"uids":[…]}`：从 overview 取 UID，
+  拆掉 `{"accounts":[…]}` 包装，单号仍写单个凭证对象、全量仍写数组，导出的文件可直接再导入；新路由 404/405 时
+  回落旧版 GET（远程模式兼容 3.15 及更早网关）。`WbApiTest` 替换为 5 条新协议/空池/旧网关回落用例。
+- 网关用 Go 1.26.0 交叉编译，`libwb2api.so` 体积升至 29.49 / 32.27 MB；`android/build_gateway.ps1` 增加工作树
+  `-dirty` 溯源标记，并传 `-Wl,-z,max-page-size=16384`，两个 ABI 的 ELF LOAD 段对齐均为 `0x4000`。
+- APK 版本 3.16.0 / versionCode 41；应用内「设置 → 关于」和 README/THIRD_PARTY 增加 yreidev 上游署名与修改披露；
+  上游 `LICENSE`（AGPL-3.0-only）与 `NOTICE` 同时放入仓库 `third_party/workbuddy2api-panel/` 并随 APK assets 分发。
+
+### 验证与产物
+
+- `go test ./... -run '^$'` 全包编译通过；定向回归：`TestHarnessPathRefRewrittenInEveryRole`、`TestDSH*`、`TestWorkspaceRoot*`、
+  `TestHTTPErrSnippet*`、`TestContentBlockDump*`、`TestPreflight*`、`TestStartupCheckin*`、`TestAppVersion*` 全绿。
+  上游完整 `go test ./internal/upstream` 在本 Windows 环境存在与纯净 v1.16.0 相同的既存平台/时序失败，非本次修改引入。
+- Windows 网关冒烟：`/readyz` 200，`/healthz` 无账号时按预期 503（Android 仅以拿到 HTTP 响应判活），
+  `/panel/api/overview` 返回 `version=1.16.0`，`/panel/` 200 并返回新前端标题，新导出路由为 POST-only（旧 GET 405）。
+- Android：`testDebugUnitTest` 15 个测试类 / **103 项全绿**；`lintDebug` **0 error / 18 warning**；release/debug 构建成功。
+  APK v2 签名验证通过，签名证书 SHA-256 与 3.15.0 相同（可直接覆盖安装）；`zipalign -c -P 16 4` 两个包均通过。
+- APK 内两个 ABI 的 `libwb2api.so` SHA-256 与构建产物一致，且含 `1.16.0`、`@` 改写串、内容拦截取证串及上游 LICENSE/NOTICE。
+- 产物：`release/Workbuddy-Agent-3.16.0.apk` 116.9 MiB
+  `16CF7247D80BBFA43F62C95C345442BF2CAB06C85A5808DAA94E5D417BBBF36D`；
+  `release/Workbuddy-Agent-3.16.0-debug.apk` 129.6 MiB
+  `2825357498C6ED15AE5B460A7ECAA31FDB44CB2FB365AAAE093C98675BD39FC5`。
+- 真机安装未执行（当前 `adb devices` 无连接设备）；本地网关与 Android 客户端契约已通过单测和冒烟验证。
+
+---
+
 ## 3.15.0 — 2026-12-15
 
 - 修复日志/总览时间按 UTC 显示的问题，统一转设备本地时区；未来到期时间显示「还有 X 天」。

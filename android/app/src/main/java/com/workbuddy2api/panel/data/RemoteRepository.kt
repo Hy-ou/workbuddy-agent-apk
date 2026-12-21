@@ -1,10 +1,12 @@
 package com.workbuddy2api.panel.data
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.io.IOException
 import java.net.URLEncoder
 
 /** 通过 HTTP 访问面板 API 的仓库实现。 */
@@ -111,23 +113,80 @@ class RemoteWbRepository(serverUrl: String, apiKey: String) : WbRepository {
     override suspend fun bulkAction(action: BulkAction): ActionResult =
         postJson(action.path, null, timeout = if (action.async) 30 else 180)
 
-    override suspend fun exportAccount(uid: String): ExportResult =
-        api.getRaw("accounts/${enc(uid)}/export").toExport("workbuddy-agent-$uid.json")
-
-    override suspend fun exportAll(): ExportResult =
-        api.getRaw("accounts/export").toExport("workbuddy-agent-accounts.json")
-
-    /** 服务端回 `Content-Disposition: attachment; filename="…"`，解析不到就用本地兜底名。 */
-    private fun WbRawResponse.toExport(fallbackName: String): ExportResult {
-        val cd = header("Content-Disposition").orEmpty()
-        val name = DISPOSITION_FILENAME.find(cd)?.groupValues?.getOrNull(1)
-            ?.trim()?.takeIf { it.isNotBlank() } ?: fallbackName
+    /**
+     * 导出账号凭证。
+     *
+     * 网关 v1.16 起改为 `POST /panel/api/accounts/export {"uids":[...]}`，返回
+     * `{"accounts":[凭证文档…]}`；旧版网关只有 GET 单号/全量接口。这里优先走新协议，
+     * 仅当新路由不存在（404/405）时回落旧 GET，兼容远程模式连到尚未升级的服务器。
+     * 对外仍把**单号导出写成单个凭证对象、全量导出写成凭证数组**，所以导出的文件可直接
+     * 再导入网关，不把新版 `accounts` 包装层落到用户文件里。
+     */
+    override suspend fun exportAccount(uid: String): ExportResult {
+        val docs = exportDocs(listOf(uid))
+        val doc = docs.firstOrNull() ?: throw IOException("导出响应里没有账号凭证")
         return ExportResult(
-            fileName = name,
-            content = body,
-            exported = header("X-Exported-Count")?.toIntOrNull() ?: 0,
-            skipped = header("X-Skipped-Count")?.toIntOrNull() ?: 0,
+            fileName = "workbuddy-agent-$uid.json",
+            content = doc.toString(),
+            exported = 1,
+            skipped = 0,
         )
+    }
+
+    /** 全量导出：先取 overview 的账号 UID 列表，再按网关新协议一次请求导出。 */
+    override suspend fun exportAll(): ExportResult {
+        val uids = overview().accounts.map { it.uid }.filter { it.isNotBlank() }.distinct()
+        if (uids.isEmpty()) {
+            return ExportResult(
+                fileName = "workbuddy-agent-accounts.json",
+                content = "[]",
+                exported = 0,
+                skipped = 0,
+            )
+        }
+        val docs = exportDocs(uids)
+        return ExportResult(
+            fileName = "workbuddy-agent-accounts.json",
+            content = JsonArray(docs).toString(),
+            exported = docs.size,
+            skipped = 0,
+        )
+    }
+
+    /** 调用 v1.16 的批量导出接口；路由不存在时回落旧版 GET。 */
+    private suspend fun exportDocs(uids: List<String>): List<JsonElement> {
+        val payload = buildJsonObject {
+            put("uids", JsonArray(uids.map { JsonPrimitive(it) }))
+        }.toString()
+        val text = try {
+            api.post("accounts/export", payload, timeoutSec = 120)
+        } catch (e: WbHttpException) {
+            // 新版路由缺失时旧服务端通常回 404/405 纯文本；业务性的 404（账号不在池里）
+            // 仍按新协议报错，不回落。
+            if ((e.status == 404 || e.status == 405) && !e.body.contains("账号不在池里")) {
+                return exportDocsLegacy(uids)
+            }
+            throw e
+        }
+        val root = runCatching { WbJson.parseToJsonElement(text) as? JsonObject }.getOrNull()
+            ?: throw IOException("导出响应格式异常：不是 JSON 对象")
+        val docs = root["accounts"] as? JsonArray
+            ?: throw IOException("导出响应格式异常：缺少 accounts")
+        return docs.toList()
+    }
+
+    /** 兼容 3.15 及更早的远程网关：单号 GET 返回对象，全量 GET 返回数组。 */
+    private suspend fun exportDocsLegacy(uids: List<String>): List<JsonElement> {
+        val body = if (uids.size == 1) {
+            api.getRaw("accounts/${enc(uids[0])}/export").body
+        } else {
+            api.getRaw("accounts/export").body
+        }
+        return when (val el = WbJson.parseToJsonElement(body)) {
+            is JsonArray -> el.toList()
+            is JsonObject -> listOf(el)
+            else -> throw IOException("旧版网关导出响应格式异常")
+        }
     }
 
     override fun close() = api.close()
@@ -150,7 +209,4 @@ class RemoteWbRepository(serverUrl: String, apiKey: String) : WbRepository {
         )
     }
 
-    private companion object {
-        val DISPOSITION_FILENAME = Regex("filename=\"?([^\";]+)\"?")
-    }
 }

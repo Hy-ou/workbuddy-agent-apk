@@ -22,14 +22,14 @@
     <img alt="Release" src="https://img.shields.io/github/v/release/Hy-ou/workbuddy-agent-apk?style=for-the-badge&label=RELEASE&labelColor=1E1B4B&color=6366F1&logo=android&logoColor=white" />
   </a>
   <img alt="Platform" src="https://img.shields.io/badge/PLATFORM-Android%207.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" />
-  <img alt="APK size" src="https://img.shields.io/badge/APK-102.9%20MiB-0EA5E9?style=for-the-badge&logo=androidstudio&logoColor=white" />
-  <img alt="License" src="https://img.shields.io/badge/LICENSE-MIT-22C55E?style=for-the-badge&logo=opensourceinitiative&logoColor=white" />
+  <img alt="APK size" src="https://img.shields.io/badge/APK-116.9%20MiB-0EA5E9?style=for-the-badge&logo=androidstudio&logoColor=white" />
+  <img alt="License" src="https://img.shields.io/badge/LICENSE-MIT%20%2B%20AGPL--3.0-22C55E?style=for-the-badge&logo=opensourceinitiative&logoColor=white" />
 </p>
 
 <p align="center">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?style=flat-square&logo=kotlin&logoColor=white" />
   <img alt="Compose" src="https://img.shields.io/badge/Jetpack%20Compose-BOM%202024.10.01-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" />
-  <img alt="Go" src="https://img.shields.io/badge/Go-1.22%20%2B%20cgo-00ADD8?style=flat-square&logo=go&logoColor=white" />
+  <img alt="Go" src="https://img.shields.io/badge/Go-1.26%20%2B%20cgo-00ADD8?style=flat-square&logo=go&logoColor=white" />
   <img alt="Node runtime" src="https://img.shields.io/badge/Node.js-Built--in%20runtime-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white" />
   <img alt="DSH" src="https://img.shields.io/badge/DSH%20Kernel-0.3.0--rc.2-8B5CF6?style=flat-square" />
   <img alt="Gradle" src="https://img.shields.io/badge/Gradle-8.10.2-02303A?style=flat-square&logo=gradle&logoColor=white" />
@@ -115,7 +115,7 @@ The gateway binds to loopback only, so LAN devices cannot reach it by default. U
 
 ## Build
 
-Requires JDK 17+, Android SDK 35, Android NDK, Go 1.22+ and PowerShell 7. Before building the gateway, have the Go source of `workbuddy2api-panel` next to this repo (or pass `-SourceRoot`). See [android/README.md](android/README.md) for details.
+Requires JDK 17+, Android SDK 35, Android NDK, Go 1.26+ and PowerShell 7. Before building the gateway, have the Go source of `workbuddy2api-panel` next to this repo (or pass `-SourceRoot`). See [android/README.md](android/README.md) for details.
 
 ```powershell
 pwsh android/build_gateway.ps1
@@ -130,7 +130,7 @@ The APK is written to `android/app/build/outputs/apk/release/app-release.apk`.
 
 ## Limitations
 
-- The release APK is about 103 MiB (debug about 114 MiB); the first DSH launch unpacks about 188 MB of files.
+- The release APK is about 117 MiB (debug about 130 MiB); the first DSH launch unpacks about 188 MB of files.
 - The DSH kernel is `arm64-v8a` only. `x86_64` devices can still use the gateway and native assistant.
 - The release APK is currently debug-signed; use your own keystore for public distribution.
 - The gateway listens on `127.0.0.1` only. Virtual display depends on Shizuku and the Android version, and some apps refuse to start on a secondary display.
@@ -144,4 +144,4 @@ The APK is written to `android/app/build/outputs/apk/release/app-release.apk`.
 
 ## Credits
 
-The gateway and panel started from [Sliverkiss/workbuddy2api](https://github.com/Sliverkiss/workbuddy2api) and [linguo2625469/workbuddy2api-panel](https://github.com/linguo2625469/workbuddy2api-panel). The agent kernel comes from [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness); the Android integration draws on [woaiys3/deepseek-harness-android-app](https://github.com/woaiys3/deepseek-harness-android-app). This project is released under the MIT license; see [LICENSE](LICENSE).
+The bundled gateway and panel are based on [yreidev/workbuddy2api-panel](https://github.com/yreidev/workbuddy2api-panel) v1.16.0 with local modifications from this project; earlier prototypes came from [Sliverkiss/workbuddy2api](https://github.com/Sliverkiss/workbuddy2api) and [linguo2625469/workbuddy2api-panel](https://github.com/linguo2625469/workbuddy2api-panel). The agent kernel comes from [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness); the Android integration draws on [woaiys3/deepseek-harness-android-app](https://github.com/woaiys3/deepseek-harness-android-app). This project's original code is MIT-licensed (see [LICENSE](LICENSE)); the bundled workbuddy2api-panel derivative is provided under **AGPL-3.0-only**, with notices in [third_party/workbuddy2api-panel/NOTICE](third_party/workbuddy2api-panel/NOTICE) and [THIRD_PARTY.md](THIRD_PARTY.md).

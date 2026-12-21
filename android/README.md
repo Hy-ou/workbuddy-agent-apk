@@ -53,7 +53,7 @@
 
 - JDK 17/21、Android SDK 35、Gradle 8.10+
 - **Android NDK**（交叉编译 Go 网关所需，r26+，本仓库用 r27.3 验证）
-- Go 1.22+（网关本身）
+- Go 1.26+（网关本身；Go 1.22+ 在 GOTOOLCHAIN=auto 下可按 go.mod 自动拉取工具链）
 
 ### 1) 交叉编译内置网关（改动 Go 代码后重跑）
 
@@ -114,7 +114,7 @@ App ──start──▶ libwb2api.so（127.0.0.1:7863，filesDir/gateway 为工
 cd android && gradle test
 ```
 
-- 27 个 JVM 单测：URL 规范化、时间/额度格式化、真实接口 JSON 解析、MockWebServer 验证鉴权与错误映射。
+- 103 个 JVM 单测：URL 规范化、时间/额度格式化、真实接口 JSON 解析、MockWebServer 验证鉴权、错误映射与凭证导出协议。
 - `lintDebug`：0 error。
 - APK 元数据：`aapt2 dump badging`（包名 `com.workbuddy2api.panel`、arm64-v8a + x86_64、launchable activity）。
 
@@ -129,6 +129,15 @@ cd android && gradle test
 - 无后台定时保活之外的常驻逻辑；App 退到后台后 Agent 页停止轮询。
 
 ## 变更记录
+
+- **3.16.0（2026-12-21）**：内置 Go 网关同步到 **yreidev/workbuddy2api-panel v1.16.0**（原基线为
+  linguo2625469 1.13.0-panel + fork 定制）。上游 v1.10–v1.16 的账号测活、按号代理/代理池、
+  每号 RPM/TPM、账号分组与优先级、多平台上游（Trae/Qoder/商汤小浣熊）、模型多目标路由、
+  国际版个人号签到、WorkBuddy 官方客户端版本对齐等后端能力全部入包；原生 Android UI 仍保留
+  现有页面入口，凭证导出已适配上游新的 `POST /panel/api/accounts/export` 并兼容旧远程网关。
+  保留本 fork 的 DSH `@` 路径引用脱敏（补齐非 system 角色）、拦截取证落盘、启动可写自检、
+  启动补签到与目录错误 HTML 折叠；上游 v1.16 的通用 DSH/品牌净化继续生效。网关改用 Go 1.26
+  构建并强制 16 KB ELF 页对齐（arm64-v8a / x86_64）。版本 3.16.0 / versionCode 41。
 
 - **3.15.0（2026-12-15）**：首次打开/更新后弹官方渠道提示（GitHub 仓库、GitHub 主页、B 站），
   设置 → 外观可切换黑色/白色桌面图标。版本 3.15.0 / versionCode 40。

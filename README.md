@@ -22,14 +22,14 @@
     <img alt="Release" src="https://img.shields.io/github/v/release/Hy-ou/workbuddy-agent-apk?style=for-the-badge&label=RELEASE&labelColor=1E1B4B&color=6366F1&logo=android&logoColor=white" />
   </a>
   <img alt="Platform" src="https://img.shields.io/badge/PLATFORM-Android%207.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" />
-  <img alt="APK size" src="https://img.shields.io/badge/APK-102.9%20MiB-0EA5E9?style=for-the-badge&logo=androidstudio&logoColor=white" />
-  <img alt="License" src="https://img.shields.io/badge/LICENSE-MIT-22C55E?style=for-the-badge&logo=opensourceinitiative&logoColor=white" />
+  <img alt="APK size" src="https://img.shields.io/badge/APK-116.9%20MiB-0EA5E9?style=for-the-badge&logo=androidstudio&logoColor=white" />
+  <img alt="License" src="https://img.shields.io/badge/LICENSE-MIT%20%2B%20AGPL--3.0-22C55E?style=for-the-badge&logo=opensourceinitiative&logoColor=white" />
 </p>
 
 <p align="center">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?style=flat-square&logo=kotlin&logoColor=white" />
   <img alt="Compose" src="https://img.shields.io/badge/Jetpack%20Compose-BOM%202024.10.01-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" />
-  <img alt="Go" src="https://img.shields.io/badge/Go-1.22%20%2B%20cgo-00ADD8?style=flat-square&logo=go&logoColor=white" />
+  <img alt="Go" src="https://img.shields.io/badge/Go-1.26%20%2B%20cgo-00ADD8?style=flat-square&logo=go&logoColor=white" />
   <img alt="Node runtime" src="https://img.shields.io/badge/Node.js-%E5%86%85%E7%BD%AE%E8%BF%90%E8%A1%8C%E6%97%B6-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white" />
   <img alt="DSH" src="https://img.shields.io/badge/DSH%20Kernel-0.3.0--rc.2-8B5CF6?style=flat-square" />
   <img alt="Gradle" src="https://img.shields.io/badge/Gradle-8.10.2-02303A?style=flat-square&logo=gradle&logoColor=white" />
@@ -115,7 +115,7 @@ API Key 也可以在「设置 → 服务器 → 服务器配置」的 `api_key` 
 
 ## 构建
 
-需要 JDK 17+、Android SDK 35、Android NDK、Go 1.22+ 和 PowerShell 7。构建 Go 网关前，准备好 `workbuddy2api-panel` 的 Go 源码（放在仓库同级目录，或用 `-SourceRoot` 指定）。完整说明见 [android/README.md](android/README.md)。
+需要 JDK 17+、Android SDK 35、Android NDK、Go 1.26+ 和 PowerShell 7。构建 Go 网关前，准备好 `workbuddy2api-panel` 的 Go 源码（放在仓库同级目录，或用 `-SourceRoot` 指定）。完整说明见 [android/README.md](android/README.md)。
 
 ```powershell
 pwsh android/build_gateway.ps1
@@ -130,7 +130,7 @@ cd android
 
 ## 已知限制
 
-- 正式包约 103 MiB（debug 约 114 MiB），首次启动 DSH 会解压约 188 MB 文件。
+- 正式包约 117 MiB（debug 约 130 MiB），首次启动 DSH 会解压约 188 MB 文件。
 - DSH 内核只有 `arm64-v8a`；`x86_64` 设备可以用网关和原生助手。
 - 当前 release 包使用 debug 签名，正式分发前请换成自己的 keystore。
 - 网关默认只监听 `127.0.0.1`；虚拟屏依赖 Shizuku 和系统版本，部分 App 不支持在副屏启动。
@@ -144,4 +144,4 @@ cd android
 
 ## 致谢
 
-网关和面板原型来自 [Sliverkiss/workbuddy2api](https://github.com/Sliverkiss/workbuddy2api) 和 [linguo2625469/workbuddy2api-panel](https://github.com/linguo2625469/workbuddy2api-panel)，Agent 内核来自 [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)，Android 集成参考了 [woaiys3/deepseek-harness-android-app](https://github.com/woaiys3/deepseek-harness-android-app)。本项目以 MIT 许可发布，见 [LICENSE](LICENSE)。
+内置网关与管理面板基于 [yreidev/workbuddy2api-panel](https://github.com/yreidev/workbuddy2api-panel) v1.16.0 并包含本项目的本地修改；更早的原型来自 [Sliverkiss/workbuddy2api](https://github.com/Sliverkiss/workbuddy2api) 和 [linguo2625469/workbuddy2api-panel](https://github.com/linguo2625469/workbuddy2api-panel)。Agent 内核来自 [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)，Android 集成参考了 [woaiys3/deepseek-harness-android-app](https://github.com/woaiys3/deepseek-harness-android-app)。本项目自研部分以 MIT 许可发布（见 [LICENSE](LICENSE)）；内置的 workbuddy2api-panel 衍生部分按 **AGPL-3.0-only** 提供，许可与署名见 [third_party/workbuddy2api-panel/NOTICE](third_party/workbuddy2api-panel/NOTICE) 和 [THIRD_PARTY.md](THIRD_PARTY.md)。
