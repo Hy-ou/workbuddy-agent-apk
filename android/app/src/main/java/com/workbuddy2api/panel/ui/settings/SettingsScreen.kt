@@ -52,10 +52,11 @@ private val REFRESH_LABELS = listOf("3s", "5s", "10s", "30s")
 private val REFRESH_SECONDS = listOf(3, 5, 10, 30)
 
 /** 应用自身版本号（与 build.gradle.kts 的 versionName 保持一致）。 */
-private const val APP_VERSION = "3.16.0"
+private const val APP_VERSION = "3.18.0"
 
 /**
- * 设置页：连接信息 / 外观 / 刷新间隔 / 二级功能入口 / 关于。
+ * 设置页：连接信息 / 外观 / 刷新间隔 / 运行环境 / 二级功能入口 / 关于。
+ * 可安装的工具链、社区插件、DSH 插件开关与备份补丁集中在二级页 [ExtensionsScreen]。
  *
  * 本屏只负责展示与回调，所有状态由 shell（AppViewModel + Session）持有；
  * 二级页面通过 [onOpenConfig] 等回调交给 shell 切换路由。
@@ -70,6 +71,7 @@ fun SettingsScreen(
     onOpenProbes: () -> Unit,
     onOpenVouchers: () -> Unit,
     onOpenVirtualScreen: () -> Unit,
+    onOpenExtensions: () -> Unit,
     onDisconnect: () -> Unit,
     onThemeChange: (String) -> Unit,
     onIconStyleChange: (String) -> Unit,
@@ -194,9 +196,13 @@ fun SettingsScreen(
             DiagnosticsCard()
 
             Spacer(Modifier.height(WbDimens.gap))
-            // ── 扩展能力 ────────────────────────────────────────────
-            SectionHeader(title = "扩展能力", subtitle = "AI 通知 / Shizuku 特权 / 工具链 / 社区插件")
-            ExtensionsCard()
+            // ── 扩展与工具（二级页面）──────────────────────────────
+            SectionHeader(title = "扩展与工具", subtitle = "工具链、插件、通知、Shizuku、备份与补丁")
+            NavCard(
+                title = "扩展与工具",
+                subtitle = "安装工具链与插件、DSH 插件开关、安全模式、备份与我的补丁",
+                onClick = onOpenExtensions,
+            )
 
             Spacer(Modifier.height(WbDimens.gap))
             // ── 虚拟屏 ──────────────────────────────────────────────
@@ -206,11 +212,6 @@ fun SettingsScreen(
                 subtitle = "开启/关闭、实时画面、点按与文字输入、应用启动",
                 onClick = onOpenVirtualScreen,
             )
-
-            Spacer(Modifier.height(WbDimens.gap))
-            // ── DSH 工具 ────────────────────────────────────────────
-            SectionHeader(title = "DSH 工具", subtitle = "插件开关 / 安全模式 / 备份 / 我的补丁")
-            DshToolsCard()
 
             Spacer(Modifier.height(WbDimens.gap))
             // ── 助手引擎 ────────────────────────────────────────────
@@ -262,11 +263,12 @@ fun SettingsScreen(
                     mono = true,
                 )
                 InfoRow(label = "数据来源", value = if (repo.isDemo) "本地演示数据" else "自建服务器", mono = false)
-                InfoRow(label = "内置网关", value = "workbuddy2api-panel 1.16.0", mono = false)
+                InfoRow(label = "内置网关", value = "workbuddy2api-panel 1.17.0-beta.1", mono = false)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = "Workbuddy Agent 是面向手机的原生客户端与本地网关集成，并非上游官方发布。" +
-                        "内置网关基于 yreidev/workbuddy2api-panel 1.16.0（AGPL-3.0-only），并包含本项目 fork 的本地修改：" +
+                        "内置网关基于 yreidev/workbuddy2api-panel v1.16.2（AGPL-3.0-only），并包含本项目 fork 的本地修改" +
+                        "（1.17.0-beta.1：蚂蚁数科 MaaS、豆包接入等；豆包协议参考 XDTrees/dsh-xdpool，MIT）：" +
                         "https://github.com/yreidev/workbuddy2api-panel 。数据只通过本机或你自建服务器的接口获取。",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.ink3,

@@ -59,6 +59,7 @@ import com.workbuddy2api.panel.ui.components.WbButton
 import com.workbuddy2api.panel.ui.logs.LogsScreen
 import com.workbuddy2api.panel.ui.overview.OverviewScreen
 import com.workbuddy2api.panel.ui.settings.ConfigScreen
+import com.workbuddy2api.panel.ui.settings.ExtensionsScreen
 import com.workbuddy2api.panel.ui.settings.PackagesScreen
 import com.workbuddy2api.panel.ui.settings.ProbesScreen
 import com.workbuddy2api.panel.ui.settings.SettingsScreen
@@ -80,7 +81,7 @@ private val tabs = listOf(
 )
 
 /** 二级页面路由（设置里的功能页）。 */
-private enum class Route { Main, Config, Usage, Packages, Probes, Vouchers, VirtualScreen }
+private enum class Route { Main, Config, Usage, Packages, Probes, Vouchers, VirtualScreen, Extensions }
 
 /**
  * App 主壳：底部 6 Tab（总览 / 账号 / 助手 / 任务 / 日志 / 设置）+ 二级页面。
@@ -223,6 +224,7 @@ fun AppShell(vm: AppViewModel, session: Session, repo: WbRepository, initialTab:
                             onOpenProbes = { route = Route.Probes },
                             onOpenVouchers = { route = Route.Vouchers },
                             onOpenVirtualScreen = { route = Route.VirtualScreen },
+                            onOpenExtensions = { route = Route.Extensions },
                             onDisconnect = { vm.disconnect() },
                             onThemeChange = { vm.setTheme(it) },
                             onIconStyleChange = { vm.setIconStyle(it) },
@@ -236,6 +238,7 @@ fun AppShell(vm: AppViewModel, session: Session, repo: WbRepository, initialTab:
                     Route.Probes -> ProbesScreen(repo) { route = Route.Main }
                     Route.Vouchers -> VouchersScreen(repo) { route = Route.Main }
                     Route.VirtualScreen -> VirtualScreenScreen { route = Route.Main }
+                    Route.Extensions -> ExtensionsScreen { route = Route.Main }
                 }
             }
         }

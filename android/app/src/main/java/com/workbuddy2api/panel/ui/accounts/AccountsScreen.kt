@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,8 +64,11 @@ import com.workbuddy2api.panel.data.BulkAction
 import com.workbuddy2api.panel.data.ExportResult
 import com.workbuddy2api.panel.data.ImportResult
 import com.workbuddy2api.panel.data.Overview
+import com.workbuddy2api.panel.data.PROVIDER_TARGETS
+import com.workbuddy2api.panel.data.ProvidersPage
 import com.workbuddy2api.panel.data.WbHttpException
 import com.workbuddy2api.panel.data.WbRepository
+import com.workbuddy2api.panel.data.isWorkBuddyTarget
 import com.workbuddy2api.panel.ui.components.ConfirmDialog
 import com.workbuddy2api.panel.ui.components.EmptyState
 import com.workbuddy2api.panel.ui.components.ErrorBox
@@ -123,6 +127,8 @@ fun AccountsScreen(repo: WbRepository) {
 
     var query by remember { mutableStateOf("") }
     var filterIndex by remember { mutableIntStateOf(0) }
+    var section by rememberSaveable { mutableIntStateOf(0) }
+    var providerQuery by rememberSaveable { mutableStateOf("") }
     var selectedUid by remember { mutableStateOf<String?>(null) }
     var showAddSheet by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
@@ -170,13 +176,19 @@ fun AccountsScreen(repo: WbRepository) {
 
     // 显式命名 load，避免 vararg 与尾随 lambda 的解析歧义。
     val loader = rememberPollingLoader(intervalMs = 5000L, load = { repo.overview() })
+    val providerLoader = rememberPollingLoader(5000L, section == 1, repo) { repo.providers() }
     // Ready 带泛型参数，显式写出 Overview 以免裸类型推断问题。
     val overview = (loader.state as? Loadable.Ready<Overview>)?.data
+    val providerPage = (providerLoader.state as? Loadable.Ready<ProvidersPage>)?.data
     val accounts = overview?.accounts ?: emptyList()
     val filtered = remember(accounts, query, filterIndex) { filterAccounts(accounts, query, filterIndex) }
-    val subtitle = overview?.let { ov ->
-        val total = if (ov.total > 0) ov.total else ov.accounts.size
-        "共 $total 个 · 可用 ${ov.healthy}"
+    val subtitle = if (section == 0) {
+        overview?.let { ov ->
+            val total = if (ov.total > 0) ov.total else ov.accounts.size
+            "共 $total 个 · 可用 ${ov.healthy}"
+        }
+    } else {
+        providerPage?.let { "共 ${it.accounts.size} 个平台账号" } ?: "其他平台账号"
     }
 
     /** 顶栏刷新按钮：同步刷新全部账号额度后重载列表。 */
@@ -215,96 +227,133 @@ fun AccountsScreen(repo: WbRepository) {
 
     Column(Modifier.fillMaxSize()) {
         WbTopBar(title = "账号", subtitle = subtitle) {
-            IconButton(onClick = { refreshBalances() }, enabled = !balanceRunning) {
-                if (balanceRunning) {
+            val topBusy = if (section == 0) balanceRunning else providerLoader.refreshing
+            IconButton(
+                onClick = { if (section == 0) refreshBalances() else providerLoader.refreshUser() },
+                enabled = !topBusy,
+            ) {
+                if (topBusy) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
                         color = colors.accent,
                     )
                 } else {
-                    Icon(Icons.Filled.Refresh, contentDescription = "刷新余额", tint = colors.ink)
+                    Icon(Icons.Filled.Refresh, contentDescription = "刷新", tint = colors.ink)
                 }
             }
-            Box {
-                IconButton(onClick = { overflowOpen = true }, enabled = !bulkRunning) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "批量操作", tint = colors.ink)
-                }
-                DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
-                    // 与 Web 面板的「批量导出」对齐：单个账号的导出在详情弹层里。
-                    DropdownMenuItem(
-                        text = { Text("导出全部凭证", style = MaterialTheme.typography.bodyMedium) },
-                        enabled = !bulkRunning && !exporting,
-                        onClick = {
-                            overflowOpen = false
-                            exportAll()
-                        },
-                    )
-                    BULK_ACTIONS.forEach { action ->
+            if (section == 0) {
+                Box {
+                    IconButton(onClick = { overflowOpen = true }, enabled = !bulkRunning) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "批量操作", tint = colors.ink)
+                    }
+                    DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                        // 与 Web 面板的「批量导出」对齐：单个账号的导出在详情弹层里。
                         DropdownMenuItem(
-                            text = { Text(action.label, style = MaterialTheme.typography.bodyMedium) },
-                            enabled = !bulkRunning,
+                            text = { Text("导出全部凭证", style = MaterialTheme.typography.bodyMedium) },
+                            enabled = !bulkRunning && !exporting,
                             onClick = {
                                 overflowOpen = false
-                                pendingBulk = action
+                                exportAll()
                             },
                         )
+                        BULK_ACTIONS.forEach { action ->
+                            DropdownMenuItem(
+                                text = { Text(action.label, style = MaterialTheme.typography.bodyMedium) },
+                                enabled = !bulkRunning,
+                                onClick = {
+                                    overflowOpen = false
+                                    pendingBulk = action
+                                },
+                            )
+                        }
                     }
                 }
             }
         }
 
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            WbTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = "搜索",
-                placeholder = "搜索昵称 / UID",
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
             FilterChips(
-                labels = ACCOUNT_FILTERS,
-                selectedIndex = filterIndex,
-                onSelect = { filterIndex = it },
+                labels = listOf("WorkBuddy", "其他平台"),
+                selectedIndex = section,
+                onSelect = { section = it },
             )
+            Spacer(Modifier.height(4.dp))
+            if (section == 0) {
+                WbTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = "搜索",
+                    placeholder = "搜索昵称 / UID",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                FilterChips(
+                    labels = ACCOUNT_FILTERS,
+                    selectedIndex = filterIndex,
+                    onSelect = { filterIndex = it },
+                )
+            } else {
+                WbTextField(
+                    value = providerQuery,
+                    onValueChange = { providerQuery = it },
+                    label = "搜索",
+                    placeholder = "搜索平台账号 / 渠道（MaaS、豆包、Trae、Qoder…）",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (val s = loader.state) {
-                is Loadable.Loading -> LoadingBox(Modifier.fillMaxSize())
-                is Loadable.Failed -> ErrorBox(s.message, onRetry = { loader.refresh() })
-                // 其余情况即 Ready：用上面已取出的 overview 渲染，避免裸泛型类型判断。
-                else -> WbPullRefresh(
-                    refreshing = loader.refreshing,
-                    onRefresh = { loader.refreshUser() },
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    if (filtered.isEmpty()) {
-                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
-                            item {
-                                EmptyState(
-                                    title = if (accounts.isEmpty()) "还没有账号" else "没有匹配的账号",
-                                    subtitle = if (accounts.isEmpty()) {
-                                        "点右下角「添加账号」开始授权"
-                                    } else {
-                                        "换个筛选条件或搜索词试试"
-                                    },
-                                )
+            if (section == 0) {
+                when (val s = loader.state) {
+                    is Loadable.Loading -> LoadingBox(Modifier.fillMaxSize())
+                    is Loadable.Failed -> ErrorBox(s.message, onRetry = { loader.refresh() })
+                    // 其余情况即 Ready：用上面已取出的 overview 渲染，避免裸泛型类型判断。
+                    else -> WbPullRefresh(
+                        refreshing = loader.refreshing,
+                        onRefresh = { loader.refreshUser() },
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        if (filtered.isEmpty()) {
+                            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+                                item {
+                                    EmptyState(
+                                        title = if (accounts.isEmpty()) "还没有账号" else "没有匹配的账号",
+                                        subtitle = if (accounts.isEmpty()) {
+                                            "点右下角「添加账号」开始授权"
+                                        } else {
+                                            "换个筛选条件或搜索词试试"
+                                        },
+                                    )
+                                }
                             }
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(filtered, key = { it.uid }) { account ->
-                                AccountCard(account = account, onClick = { selectedUid = account.uid })
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(filtered, key = { it.uid }) { account ->
+                                    AccountCard(account = account, onClick = { selectedUid = account.uid })
+                                }
                             }
                         }
                     }
                 }
+            } else {
+                ProviderAccountsPane(
+                    repo = repo,
+                    state = providerLoader.state,
+                    refreshing = providerLoader.refreshing,
+                    query = providerQuery,
+                    onRefresh = { providerLoader.refreshUser() },
+                    onChanged = {
+                        providerLoader.refresh(quiet = true)
+                        loader.refresh(quiet = true)
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
 
             ExtendedFloatingActionButton(
@@ -320,7 +369,7 @@ fun AccountsScreen(repo: WbRepository) {
 
     // 详情弹层：从最新一轮轮询结果里取账号，保证弹层内数据也是实时的。
     val selected = selectedUid?.let { uid -> accounts.firstOrNull { it.uid == uid } }
-    if (selected != null) {
+    if (selected != null && section == 0) {
         AccountDetailSheet(
             account = selected,
             repo = repo,
@@ -332,8 +381,21 @@ fun AccountsScreen(repo: WbRepository) {
     if (showAddSheet) {
         AddAccountSheet(
             repo = repo,
+            defaultTargetIndex = if (section == 1) {
+                PROVIDER_TARGETS.indexOfFirst { it.id == "maas:cn" }.coerceAtLeast(0)
+            } else {
+                0
+            },
             onDismiss = { showAddSheet = false },
-            onChanged = { loader.refresh(quiet = true) },
+            onChanged = {
+                loader.refresh(quiet = true)
+                providerLoader.refresh(quiet = true)
+            },
+            onProviderChanged = {
+                section = 1
+                loader.refresh(quiet = true)
+                providerLoader.refresh(quiet = true)
+            },
         )
     }
 
@@ -572,15 +634,19 @@ private fun filterAccounts(accounts: List<Account>, query: String, filterIndex: 
 }
 
 /**
- * 添加账号弹层：选择版本 -> 调 [WbRepository.loginStart] 拿授权链接 ->
- * 用系统浏览器打开 -> 每 3 秒 [WbRepository.loginPoll] 轮询，成功后自动关闭。
+ * 添加账号弹层：先选产品与地区。
+ *
+ * - WorkBuddy：浏览器 OAuth 授权（[WbRepository.loginStart] + [WbRepository.loginPoll]）或 cockpit JSON 导入。
+ * - 其他平台：交给 [ProviderAddForm]；MaaS / 豆包直接导入凭证，Trae / Qoder / 小浣熊支持浏览器授权或凭证导入。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddAccountSheet(
     repo: WbRepository,
+    defaultTargetIndex: Int = 0,
     onDismiss: () -> Unit,
     onChanged: () -> Unit,
+    onProviderChanged: () -> Unit = onChanged,
 ) {
     val colors = LocalWbColors.current
     val snackbar = LocalSnackbar.current
@@ -588,7 +654,10 @@ private fun AddAccountSheet(
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var realm by remember { mutableStateOf("cn") }
+    var targetIndex by rememberSaveable { mutableIntStateOf(defaultTargetIndex.coerceIn(0, PROVIDER_TARGETS.lastIndex)) }
+    val target = PROVIDER_TARGETS[targetIndex].id
+    val isWorkBuddy = isWorkBuddyTarget(target)
+    val realm = if (target == "workbuddy:global") "global" else "cn"
     var mode by remember { mutableIntStateOf(0) }
     var starting by remember { mutableStateOf(false) }
     var loginState by remember { mutableStateOf<String?>(null) }
@@ -597,6 +666,17 @@ private fun AddAccountSheet(
     var done by remember { mutableStateOf(false) }
     var doneNickname by remember { mutableStateOf<String?>(null) }
     var doneCredits by remember { mutableStateOf<Double?>(null) }
+
+    LaunchedEffect(target) {
+        mode = 0
+        starting = false
+        loginState = null
+        authUrl = null
+        error = null
+        done = false
+        doneNickname = null
+        doneCredits = null
+    }
 
     /** 用系统浏览器打开授权页；没有浏览器时降级为提示。 */
     fun openInBrowser(url: String) {
@@ -609,7 +689,7 @@ private fun AddAccountSheet(
         }
     }
 
-    /** 创建授权会话并打开浏览器。 */
+    /** 创建 WorkBuddy 授权会话并打开浏览器。 */
     fun startLogin() {
         if (starting) return
         starting = true
@@ -633,9 +713,9 @@ private fun AddAccountSheet(
         }
     }
 
-    // 轮询授权结果：key 为 state/mode，弹层关闭（composable 离开）或切到导入页签时自动取消。
-    LaunchedEffect(loginState, mode) {
-        if (mode != 0) return@LaunchedEffect
+    // 轮询 WorkBuddy 授权结果：切到其他产品/导入页签或关闭弹层时自动取消。
+    LaunchedEffect(loginState, mode, isWorkBuddy) {
+        if (!isWorkBuddy || mode != 0) return@LaunchedEffect
         val state = loginState ?: return@LaunchedEffect
         while (true) {
             delay(3000L)
@@ -684,96 +764,106 @@ private fun AddAccountSheet(
             Text("添加账号", style = MaterialTheme.typography.titleLarge, color = colors.ink)
             Spacer(Modifier.height(6.dp))
             Text(
-                if (mode == 0) {
-                    "选择版本后在系统浏览器完成授权，App 会自动获取结果。"
-                } else {
-                    "选择 cockpit tools 导出的 JSON 文件，批量导入账号。"
+                when {
+                    !isWorkBuddy && target == "maas:cn" -> "粘贴 MaaS API Key，直接导入账号。"
+                    !isWorkBuddy && target == "doubao:cn" -> "粘贴豆包 Cookie 或会话 JSON，直接导入账号。"
+                    !isWorkBuddy -> "浏览器授权或粘贴凭证 JSON；App 会直接调用网关保存账号。"
+                    mode == 0 -> "选择版本后在系统浏览器完成授权，App 会自动获取结果。"
+                    else -> "选择 cockpit tools 导出的 JSON 文件，批量导入账号。"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.ink3,
             )
 
             Spacer(Modifier.height(12.dp))
+            Text("产品与地区", style = MaterialTheme.typography.labelLarge, color = colors.ink2)
+            Spacer(Modifier.height(6.dp))
             FilterChips(
-                labels = listOf("浏览器登录", "导入 JSON"),
-                selectedIndex = mode,
-                onSelect = { mode = it },
+                labels = PROVIDER_TARGETS.map { it.label },
+                selectedIndex = targetIndex,
+                onSelect = { targetIndex = it },
             )
+            Spacer(Modifier.height(14.dp))
 
-            if (mode == 1) {
-                Spacer(Modifier.height(16.dp))
-                ImportJsonPane(repo = repo, onDismiss = onDismiss, onChanged = onChanged)
-            } else {
-                Spacer(Modifier.height(16.dp))
-                Text("版本", style = MaterialTheme.typography.labelLarge, color = colors.ink2)
-                Spacer(Modifier.height(8.dp))
-                FilterChips(
-                    labels = listOf("国内版", "国际版"),
-                    selectedIndex = if (realm == "global") 1 else 0,
-                    onSelect = { index -> realm = if (index == 1) "global" else "cn" },
+            if (!isWorkBuddy) {
+                ProviderAddForm(
+                    target = target,
+                    repo = repo,
+                    onDismiss = onDismiss,
+                    onChanged = onProviderChanged,
                 )
-
-                Spacer(Modifier.height(20.dp))
-                when {
-                    done -> {
-                        Text("授权成功", style = MaterialTheme.typography.titleMedium, color = colors.ok)
-                        Spacer(Modifier.height(4.dp))
-                        val creditsSuffix = doneCredits
-                            ?.let { if (it >= 0) " · 余额 ${creditsText(it)}" else "" }
-                            .orEmpty()
-                        Text(
-                            text = "已添加 ${doneNickname ?: "新账号"}$creditsSuffix",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.ink2,
-                        )
-                    }
-
-                    loginState != null -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = colors.accent,
-                            )
-                            Spacer(Modifier.width(10.dp))
+            } else {
+                FilterChips(
+                    labels = listOf("浏览器登录", "导入 JSON"),
+                    selectedIndex = mode,
+                    onSelect = { mode = it },
+                )
+                if (mode == 1) {
+                    Spacer(Modifier.height(16.dp))
+                    ImportJsonPane(repo = repo, onDismiss = onDismiss, onChanged = onChanged)
+                } else {
+                    Spacer(Modifier.height(16.dp))
+                    when {
+                        done -> {
+                            Text("授权成功", style = MaterialTheme.typography.titleMedium, color = colors.ok)
+                            Spacer(Modifier.height(4.dp))
+                            val creditsSuffix = doneCredits
+                                ?.let { if (it >= 0) " · 余额 ${creditsText(it)}" else "" }
+                                .orEmpty()
                             Text(
-                                "等待浏览器完成授权…",
+                                text = "已添加 ${doneNickname ?: "新账号"}$creditsSuffix",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.ink2,
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "浏览器未自动打开？可点下方按钮重新打开授权页。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.ink3,
-                        )
+
+                        loginState != null -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = colors.accent,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    "等待浏览器完成授权…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.ink2,
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "浏览器未自动打开？可点下方按钮重新打开授权页。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.ink3,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            WbButton(
+                                text = "重新打开授权页",
+                                onClick = { authUrl?.let { openInBrowser(it) } },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        else -> {
+                            WbButton(
+                                text = when {
+                                    starting -> "正在创建授权…"
+                                    error != null -> "重新授权"
+                                    else -> "开始授权"
+                                },
+                                onClick = { startLogin() },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !starting,
+                                primary = true,
+                            )
+                        }
+                    }
+
+                    error?.let { message ->
                         Spacer(Modifier.height(12.dp))
-                        WbButton(
-                            text = "重新打开授权页",
-                            onClick = { authUrl?.let { openInBrowser(it) } },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        Text(message, style = MaterialTheme.typography.bodySmall, color = colors.bad)
                     }
-
-                    else -> {
-                        WbButton(
-                            text = when {
-                                starting -> "正在创建授权…"
-                                error != null -> "重新授权"
-                                else -> "开始授权"
-                            },
-                            onClick = { startLogin() },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !starting,
-                            primary = true,
-                        )
-                    }
-                }
-
-                error?.let { message ->
-                    Spacer(Modifier.height(12.dp))
-                    Text(message, style = MaterialTheme.typography.bodySmall, color = colors.bad)
                 }
             }
         }

@@ -88,6 +88,42 @@ interface WbRepository {
     suspend fun accountAction(uid: String, action: AccountAction): ActionResult
     suspend fun bulkAction(action: BulkAction): ActionResult
 
+    // ── 其他平台账号（Trae / Qoder / 商汤小浣熊 / 蚂蚁数科 MaaS / 豆包）──
+
+    /** 平台账号列表与可选渠道（`GET /panel/api/providers`）；旧网关可能没有该路由。 */
+    suspend fun providers(): ProvidersPage
+
+    /** 导入一条平台账号凭证（`POST /panel/api/providers/import`）。 */
+    suspend fun providerImport(
+        target: String,
+        name: String,
+        credential: JsonObject,
+        proxyId: String = "",
+    ): ProviderImportResult
+
+    /** 发起平台浏览器授权 / 扫码登录（`POST /panel/api/providers/login`）。 */
+    suspend fun providerLogin(
+        target: String,
+        mode: String = "",
+        deviceId: String = "",
+        proxyId: String = "",
+    ): ProviderLogin
+
+    /** 检查并完成平台授权；回调为空时由网关本地回调或上游轮询判断。 */
+    suspend fun providerLoginComplete(state: String, callback: String = ""): ProviderLogin
+
+    /** 查询单个平台账号额度；`force=true` 忽略缓存。 */
+    suspend fun providerQuota(id: String, force: Boolean = true): ProviderQuotaStatus
+
+    /** 刷新并返回某个平台账号的模型目录。 */
+    suspend fun providerModels(id: String, target: String): List<ProviderModel>
+
+    /** 平台账号签到（Trae 国内 / 豆包只读查询）。 */
+    suspend fun providerCheckin(id: String): ProviderCheckinResult
+
+    /** 移除平台账号凭证。 */
+    suspend fun providerDelete(id: String): ActionResult
+
     /** 释放底层连接。 */
     fun close() {}
 }

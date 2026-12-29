@@ -130,6 +130,25 @@ cd android && gradle test
 
 ## 变更记录
 
+- **3.18.0（2026-12-29）**：原生端新增其他平台账号与渠道管理，不再必须跳到网页端：
+  「账号」页拆为 **WorkBuddy / 其他平台** 两个分区，点「添加账号」先选产品与地区（WorkBuddy 国内/国际、
+  TraeWork、Trae Code、Qoder 国内/国际、商汤小浣熊、蚂蚁数科 MaaS、豆包）。MaaS 支持 API Key 单个/批量导入
+  与可选控制台 Cookie；豆包支持粘贴 Cookie / 会话 JSON（Android 内置网关不依赖桌面客户端与 CDP）；
+  Trae / Qoder / 小浣熊支持浏览器授权（可粘贴回调地址）或凭证 JSON / PAT 导入。新增的平台账号可在原生列表
+  查看额度、模型目录、签到状态，并支持刷新额度/模型、签到和删除。设置页把「扩展能力」与「DSH 工具」
+  （AI 通知、Shizuku、Termux 工具链、社区插件、CLI 工具、DSH 插件开关、安全模式、备份、我的补丁）
+  收敛到「设置 → 扩展与工具」二级页面，设置首页不再平铺长列表。新增 11 项平台 API / 凭证解析单测
+  （JVM 单测 15 类 / **114 项全绿**）。版本 3.18.0 / versionCode 43。
+
+- **3.17.0（2026-12-29）**：内置 Go 网关同步本地 `workbuddy2api-panel` 修改（上游基线
+  **v1.16.2** + fork **1.17.0-beta.1**）：新增蚂蚁数科 MaaS（`maas:cn`，API Key 单个/批量导入、
+  OpenAI 兼容对话、原生工具/图片输入、别名解析、可选控制台 Cookie 查额度）与豆包（`doubao:cn`，
+  Cookie 会话、私有 SSE 三行帧、`person-*` 模型映射、`<tool_call>` 工具桥接、只读签到查询与额度查询）；
+  `maas:cn` / `doubao:cn` 已进入渠道前缀、密钥 `allowed_targets` / `default_target` 与 `model_routes`
+  跨渠道候选池，可在 Web 面板配置 WorkBuddy 同名模型中继。Web 面板同步新增导入表单与额度 UI 并重新嵌入。
+  Android 内置网关请用「粘贴 Cookie」添加豆包账号（本机客户端一键导入与 Chrome/Edge CDP 登录仅桌面网关可用）；
+  原生 Android UI 不新增页面。版本 3.17.0 / versionCode 42。
+
 - **3.16.0（2026-12-21）**：内置 Go 网关同步到 **yreidev/workbuddy2api-panel v1.16.0**（原基线为
   linguo2625469 1.13.0-panel + fork 定制）。上游 v1.10–v1.16 的账号测活、按号代理/代理池、
   每号 RPM/TPM、账号分组与优先级、多平台上游（Trae/Qoder/商汤小浣熊）、模型多目标路由、

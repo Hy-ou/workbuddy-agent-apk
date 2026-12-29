@@ -113,6 +113,62 @@ class RemoteWbRepository(serverUrl: String, apiKey: String) : WbRepository {
     override suspend fun bulkAction(action: BulkAction): ActionResult =
         postJson(action.path, null, timeout = if (action.async) 30 else 180)
 
+    override suspend fun providers(): ProvidersPage = getJson("providers", timeout = 60)
+
+    override suspend fun providerImport(
+        target: String,
+        name: String,
+        credential: JsonObject,
+        proxyId: String,
+    ): ProviderImportResult {
+        val body = buildJsonObject {
+            put("target", target)
+            if (name.isNotBlank()) put("name", name)
+            if (proxyId.isNotBlank()) put("proxy_id", proxyId)
+            put("credential", credential)
+        }.toString()
+        return postJson("providers/import", body, timeout = 90)
+    }
+
+    override suspend fun providerLogin(
+        target: String,
+        mode: String,
+        deviceId: String,
+        proxyId: String,
+    ): ProviderLogin {
+        val body = buildJsonObject {
+            put("target", target)
+            if (mode.isNotBlank()) put("mode", mode)
+            if (deviceId.isNotBlank()) put("device_id", deviceId)
+            if (proxyId.isNotBlank()) put("proxy_id", proxyId)
+        }.toString()
+        return postJson("providers/login", body, timeout = 60)
+    }
+
+    override suspend fun providerLoginComplete(state: String, callback: String): ProviderLogin {
+        val body = buildJsonObject {
+            put("state", state)
+            if (callback.isNotBlank()) put("callback", callback)
+        }.toString()
+        return postJson("providers/login/complete", body, timeout = 90)
+    }
+
+    override suspend fun providerQuota(id: String, force: Boolean): ProviderQuotaStatus {
+        val body = buildJsonObject { put("force", force) }.toString()
+        return postJson("providers/accounts/${enc(id)}/quota", body, timeout = 60)
+    }
+
+    override suspend fun providerModels(id: String, target: String): List<ProviderModel> {
+        val body = buildJsonObject { put("target", target) }.toString()
+        return postJson<ProviderModelsPage>("providers/accounts/${enc(id)}/models", body, timeout = 90).models
+    }
+
+    override suspend fun providerCheckin(id: String): ProviderCheckinResult =
+        postJson("providers/accounts/${enc(id)}/checkin", "{}", timeout = 60)
+
+    override suspend fun providerDelete(id: String): ActionResult =
+        postJson("providers/accounts/${enc(id)}/delete", "{}", timeout = 60)
+
     /**
      * 导出账号凭证。
      *

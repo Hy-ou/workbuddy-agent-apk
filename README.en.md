@@ -69,10 +69,12 @@ The app also includes a native assistant and a DSH console for testing the accou
 
 - **OpenAI-compatible API**: `GET /v1/models`, `POST /v1/chat/completions`, SSE streaming.
 - **Account pool**: multiple accounts, sign-in/import, scheduling, cooldown and retry; check-in, balance refresh, travel, activities and keepalive.
+  The native app also adds **Ant Digital MaaS, Doubao, Trae (Work / Code), Qoder and SenseTime Raccoon** accounts directly,
+  with quota/model viewing, quota refresh, check-in and deletion — no web panel required.
 - **Panel and logs**: account status, quota packages, task queue, runtime logs, request audit and usage stats.
 - **Built-in agents**: native assistant and DSH kernel, both using the local gateway.
 - **Remote mode**: connect to an existing `workbuddy2api` server instead of the embedded one.
-- **Optional extras**: accessibility phone control, Shizuku, virtual display, DSH plugins and Termux toolchain.
+- **Optional extras**: accessibility phone control, Shizuku, virtual display, DSH plugins and Termux toolchain (grouped under **Settings → Extensions & Tools**).
 
 ## Quick start
 
@@ -88,10 +90,14 @@ Requires Android 7.0+ (API 24). The debug build is mainly for logs and debugging
 
 ### 2. Add an account
 
-Open the app and go to **Accounts**:
+Open the app, go to **Accounts**, and tap **Add account**; choose the product and region first:
 
-- Sign in to a WorkBuddy account directly, or
-- choose **Import JSON** to load an account array exported by cockpit tools or a previously exported credentials JSON.
+- **WorkBuddy CN / Global**: browser authorization, or **Import JSON** for a cockpit tools account array / previously exported credentials JSON.
+- **Ant Digital MaaS**: paste an API key (`sk-...`, one per line for batch import), optionally with a console cookie for quota queries.
+- **Doubao**: paste a Cookie (`sessionid=...; sid_tt=...; uid_tt=...`) or session JSON. Local desktop import and Chrome QR login are only available on a desktop gateway.
+- **TraeWork / Trae Code / Qoder / SenseTime Raccoon**: browser authorization (paste the callback URL if needed) or paste credential JSON / Qoder PAT.
+
+Added accounts appear under **Accounts → Other platforms**, where you can view quota and models, refresh them, check in or delete — without opening the web panel.
 
 The gateway starts with the app. It listens on `http://127.0.0.1:7863` by default; if the port is busy, it moves to the next free one. Use the port shown in the app.
 
@@ -144,4 +150,4 @@ The APK is written to `android/app/build/outputs/apk/release/app-release.apk`.
 
 ## Credits
 
-The bundled gateway and panel are based on [yreidev/workbuddy2api-panel](https://github.com/yreidev/workbuddy2api-panel) v1.16.0 with local modifications from this project; earlier prototypes came from [Sliverkiss/workbuddy2api](https://github.com/Sliverkiss/workbuddy2api) and [linguo2625469/workbuddy2api-panel](https://github.com/linguo2625469/workbuddy2api-panel). The agent kernel comes from [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness); the Android integration draws on [woaiys3/deepseek-harness-android-app](https://github.com/woaiys3/deepseek-harness-android-app). This project's original code is MIT-licensed (see [LICENSE](LICENSE)); the bundled workbuddy2api-panel derivative is provided under **AGPL-3.0-only**, with notices in [third_party/workbuddy2api-panel/NOTICE](third_party/workbuddy2api-panel/NOTICE) and [THIRD_PARTY.md](THIRD_PARTY.md).
+The bundled gateway and panel are based on [yreidev/workbuddy2api-panel](https://github.com/yreidev/workbuddy2api-panel) v1.16.2 with local modifications from this project (1.17.0-beta.1: Ant Digital MaaS, Doubao and cross-channel model relay); earlier prototypes came from [Sliverkiss/workbuddy2api](https://github.com/Sliverkiss/workbuddy2api) and [linguo2625469/workbuddy2api-panel](https://github.com/linguo2625469/workbuddy2api-panel). The Doubao integration draws on [XDTrees/dsh-xdpool](https://github.com/XDTrees/dsh-xdpool) (MIT). The agent kernel comes from [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness); the Android integration draws on [woaiys3/deepseek-harness-android-app](https://github.com/woaiys3/deepseek-harness-android-app). This project's original code is MIT-licensed (see [LICENSE](LICENSE)); the bundled workbuddy2api-panel derivative is provided under **AGPL-3.0-only**, with notices in [third_party/workbuddy2api-panel/NOTICE](third_party/workbuddy2api-panel/NOTICE) and [THIRD_PARTY.md](THIRD_PARTY.md).

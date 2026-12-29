@@ -280,4 +280,54 @@ class DemoWbRepository(private val delayMs: Long = 120) : WbRepository {
         )
         return ActionResult(ok = true, started = action.async, message = "${action.label}已开始（演示）")
     }
+
+    override suspend fun providers(): ProvidersPage {
+        tick()
+        return ProvidersPage(targets = PROVIDER_TARGETS.map { it.id })
+    }
+
+    override suspend fun providerImport(
+        target: String,
+        name: String,
+        credential: JsonObject,
+        proxyId: String,
+    ): ProviderImportResult {
+        tick()
+        throw UnsupportedOperationException("演示模式不连接网关，无法导入平台账号")
+    }
+
+    override suspend fun providerLogin(
+        target: String,
+        mode: String,
+        deviceId: String,
+        proxyId: String,
+    ): ProviderLogin {
+        tick()
+        throw UnsupportedOperationException("演示模式不连接网关，无法发起平台授权")
+    }
+
+    override suspend fun providerLoginComplete(state: String, callback: String): ProviderLogin {
+        tick()
+        throw UnsupportedOperationException("演示模式不连接网关，无法完成平台授权")
+    }
+
+    override suspend fun providerQuota(id: String, force: Boolean): ProviderQuotaStatus {
+        tick()
+        throw UnsupportedOperationException("演示模式不连接网关")
+    }
+
+    override suspend fun providerModels(id: String, target: String): List<ProviderModel> {
+        tick()
+        return emptyList()
+    }
+
+    override suspend fun providerCheckin(id: String): ProviderCheckinResult {
+        tick()
+        throw UnsupportedOperationException("演示模式不连接网关")
+    }
+
+    override suspend fun providerDelete(id: String): ActionResult {
+        tick()
+        throw UnsupportedOperationException("演示模式不连接网关")
+    }
 }

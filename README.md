@@ -69,10 +69,12 @@ App 里还带了一个原生助手和一个 DSH 内核控制台，方便直接�
 
 - **OpenAI 兼容接口**：`GET /v1/models`、`POST /v1/chat/completions`，支持流式输出。
 - **账号池**：多账号登录/导入、自动调度、失败冷却和重试；支持签到、刷新余额、旅行、活动、保活。
+  原生端除 WorkBuddy 外，还可直接添加**蚂蚁数科 MaaS、豆包、Trae（Work / Code）、Qoder、商汤小浣熊**账号，
+  查看额度与模型、刷新额度、签到和删除，无需跳转网页面板。
 - **面板与记录**：账号状态、积分套餐、任务队列、运行日志、请求审计和用量统计。
 - **内置 Agent**：原生助手和 DSH 内核都走本地网关，方便直接测模型。
 - **远程模式**：也可以连接已有的 `workbuddy2api` 服务。
-- **按需开启**：无障碍手机操作、Shizuku、虚拟屏、DSH 插件和 Termux 工具链。
+- **按需开启**：无障碍手机操作、Shizuku、虚拟屏、DSH 插件和 Termux 工具链（集中在「设置 → 扩展与工具」二级页面）。
 
 ## 快速开始
 
@@ -88,10 +90,14 @@ adb install -r Workbuddy-Agent-*.apk
 
 ### 2. 添加账号
 
-打开 App，进入「账号」页：
+打开 App，进入「账号」页，点右下角「添加账号」，先选择「产品与地区」：
 
-- 直接登录 WorkBuddy 账号；
-- 或者点「导入 JSON」，导入 cockpit tools 导出的账号数组，或者之前导出的凭证 JSON。
+- **WorkBuddy 国内 / 国际**：浏览器授权登录，或「导入 JSON」导入 cockpit tools 导出的账号数组 / 之前导出的凭证 JSON。
+- **蚂蚁数科 MaaS**：粘贴 API Key（`sk-...`，支持每行一个批量导入）；可选填控制台 Cookie 查询额度。
+- **豆包**：粘贴 Cookie（`sessionid=...; sid_tt=...; uid_tt=...`）或会话 JSON；本机客户端一键导入与 Chrome 扫码登录仅桌面网关可用。
+- **TraeWork / Trae Code / Qoder / 商汤小浣熊**：浏览器授权（可粘贴回调地址）或粘贴凭证 JSON / Qoder PAT。
+
+添加后在「账号 → 其他平台」查看、刷新额度与模型目录、签到或删除；新账号无需再到网页端操作。
 
 网关会随 App 自动启动。默认监听 `http://127.0.0.1:7863`，端口被占用时会顺延，实际端口以 App 显示为准。
 
@@ -144,4 +150,4 @@ cd android
 
 ## 致谢
 
-内置网关与管理面板基于 [yreidev/workbuddy2api-panel](https://github.com/yreidev/workbuddy2api-panel) v1.16.0 并包含本项目的本地修改；更早的原型来自 [Sliverkiss/workbuddy2api](https://github.com/Sliverkiss/workbuddy2api) 和 [linguo2625469/workbuddy2api-panel](https://github.com/linguo2625469/workbuddy2api-panel)。Agent 内核来自 [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)，Android 集成参考了 [woaiys3/deepseek-harness-android-app](https://github.com/woaiys3/deepseek-harness-android-app)。本项目自研部分以 MIT 许可发布（见 [LICENSE](LICENSE)）；内置的 workbuddy2api-panel 衍生部分按 **AGPL-3.0-only** 提供，许可与署名见 [third_party/workbuddy2api-panel/NOTICE](third_party/workbuddy2api-panel/NOTICE) 和 [THIRD_PARTY.md](THIRD_PARTY.md)。
+内置网关与管理面板基于 [yreidev/workbuddy2api-panel](https://github.com/yreidev/workbuddy2api-panel) v1.16.2 并包含本项目的本地修改（1.17.0-beta.1：蚂蚁数科 MaaS、豆包接入与跨渠道模型映射中继）；更早的原型来自 [Sliverkiss/workbuddy2api](https://github.com/Sliverkiss/workbuddy2api) 和 [linguo2625469/workbuddy2api-panel](https://github.com/linguo2625469/workbuddy2api-panel)。豆包协议接入参考了 [XDTrees/dsh-xdpool](https://github.com/XDTrees/dsh-xdpool)（MIT）。Agent 内核来自 [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)，Android 集成参考了 [woaiys3/deepseek-harness-android-app](https://github.com/woaiys3/deepseek-harness-android-app)。本项目自研部分以 MIT 许可发布（见 [LICENSE](LICENSE)）；内置的 workbuddy2api-panel 衍生部分按 **AGPL-3.0-only** 提供，许可与署名见 [third_party/workbuddy2api-panel/NOTICE](third_party/workbuddy2api-panel/NOTICE) 和 [THIRD_PARTY.md](THIRD_PARTY.md)。

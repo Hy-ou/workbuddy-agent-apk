@@ -5,6 +5,113 @@
 
 ---
 
+## 3.18.0 — 2026-12-29
+
+### 原生端直接添加其他平台账号与渠道
+
+- **账号页拆分为「WorkBuddy / 其他平台」两个分区**：顶部保留搜索与刷新，WorkBuddy 分区沿用原有登录/导入/批量操作；
+  其他平台分区直接调用网关 `/panel/api/providers` 系列接口，原生展示平台账号卡片与详情，不再要求先打开网页面板。
+- **添加账号先选产品与地区**：支持 WorkBuddy 国内/国际、TraeWork 国内、Trae Code 国内、Qoder 国内/国际、
+  商汤小浣熊国内、蚂蚁数科 MaaS、豆包共 9 项。
+  - **蚂蚁数科 MaaS**：粘贴 `sk-...`（支持每行一个批量导入）及可选控制台 Cookie / 备注名，原生调用
+    `POST /panel/api/providers/import`；成功后可立即在「其他平台」看到账号。
+  - **豆包**：粘贴 Cookie（`sessionid=...; sid_tt=...; uid_tt=...`）或会话 JSON（支持 `{"cookie":"..."}`、
+    `{session:{cookies:{...}}}` 与 dsh-xdpool 数组包装）；Android 内置网关不依赖桌面客户端读取或 Chrome CDP，
+    页面明确提示使用粘贴 Cookie，并说明签到仅做只读查询。
+  - **TraeWork / Trae Code / Qoder / 商汤小浣熊**：支持浏览器授权（打开官方授权页、自动轮询 Qoder 与本地回调，
+    可手动粘贴完整回调地址）以及凭证 JSON / Qoder PAT 导入；Trae 可选填设备 ID（did）。
+  - 支持粘贴面板导出的平台账号数组（含 `target` / `credential` / `proxy_id`）与 `{"accounts":[...]}` 包装，
+    小浣熊官方 `auth.json` 字段会归一化为面板标准凭证。
+- **原生平台账号管理**：列表显示账号名、渠道、状态（可用/冷却中/暂停选号/已停止派发/需要处理）、额度、
+  模型数量、控制台 Cookie 状态与签到摘要；详情弹层展示额度快照与套餐明细、模型目录、签到/错误信息，
+  支持刷新额度、刷新模型目录、签到（Trae 国内 / 豆包只读查询）与删除账号（带确认）。
+- **设置页瘦身**：原「扩展能力」（AI 通知、Shizuku、Termux 系统工具链、社区插件、CLI 工具）与「DSH 工具」
+  （插件开关、安全模式、备份/还原、我的补丁）整体迁移到二级页面「**设置 → 扩展与工具**」；
+  设置首页只保留一个入口卡片，不再平铺可安装工具链与插件长列表。
+- 兼容旧远程网关：`/panel/api/providers` 返回 404/405 时，「其他平台」分区显示升级网关提示，不影响 WorkBuddy 账号功能。
+
+### 验证与产物
+
+- Android JVM 单测：**17 个测试类 / 114 项全绿**（新增 `ProviderApiTest` 4 项接口契约测试、
+  `ProviderImportTest` 7 项凭证解析/归一化/签到摘要测试）；`lintDebug` **0 error / 20 warning**（均为既有类别）。
+- `assembleRelease` / `assembleDebug` 成功；APK v2 签名验证通过，签名证书与 3.16.0/3.17.0 相同；
+  `zipalign -c -P 16 4` 两个包均通过。
+- 无线调试真机验证（Xiaomi M332BF / Android 17 / arm64-v8a，mDNS `adb-8d8fe511-KMX4JS`）：
+  3.17.0 覆盖安装 3.18.0 release 成功，应用版本 3.18.0 / 内置网关 1.17.0-beta.1；
+  「账号 → 其他平台」空态、添加账号产品列表、MaaS API Key 表单、豆包 Cookie 表单、
+  小浣熊浏览器授权/导入凭证表单均正常展示；使用测试用假 Key 走通原生 MaaS 导入 → 列表 → 详情 → 删除全链路
+  （网关正确返回 `Invalid API key` 模型目录错误，测试账号已删除，未残留）；设置首页已无工具链/插件长列表，
+  「扩展与工具」二级页面正常打开并显示 ExtensionsCard 与 DshToolsCard。
+- 未使用真实 MaaS / 豆包 / Trae / Qoder / 小浣熊凭证做上游推理回归；平台适配逻辑由网关侧定向测试覆盖，
+  原生端验证了接口契约、表单与导入/删除链路。
+- 产物：`release/Workbuddy-Agent-3.18.0.apk` 117.7 MiB（123,443,620 字节）
+  `173D43A05A7C6D32E6DDE131D584CF9E71C9600EE294FFEDDEACC017EDD1EB7B`；
+  `release/Workbuddy-Agent-3.18.0-debug.apk` 130.7 MiB（137,045,945 字节）
+  `4C6634E8229F6E6B8C1339F21490EAFE7D2F00BC6E3A02FEB8C5F17FC3C5D51A`。
+
+---
+
+## 3.17.0 — 2026-12-29
+
+### 内置网关同步本地 workbuddy2api-panel 修改（蚂蚁数科 MaaS + 豆包接入）
+
+- 网关上游基线同步到 `yreidev/workbuddy2api-panel` **v1.16.2**（提交 `4e88870`），并合入本地 fork 的
+  **1.17.0-beta.1** 修改；源码已提交并推送到公开 fork 分支 `sync/yreidev-v1.16.0`（提交 `8f72370`），
+  网关 `appVersion` 与 `/panel/api/overview` 返回 `1.17.0-beta.1`。
+- **蚂蚁数科 MaaS（`maas:cn`）**：支持 API Key 单个/批量导入（每行一个 `sk-...`）接入
+  `https://maas-api.antdigital.com/v1` 的 OpenAI 兼容对话；模型目录合并 `/compatible-mode/v1/models`
+  与 `/v1/models` 并过滤向量/语音/图像/视频等非对话模型；支持原生工具调用、图片输入、
+  `reasoning_content` 透传与渠道内别名解析（如 `deepseek-v4.1-flash` → `deepseek-v4.1-flash-1214`）。
+  可选填 `console_cookie` / `console_tenant_id`，通过官方控制台接口查询 Credits 套餐余额、明细与现金余额。
+- **豆包（`doubao:cn`）**：Cookie 会话鉴权 + 桌面客户端请求头 + 私有字节系 SSE 三行帧解析（含 10040
+  思考块、`tool_local` 工作任务占位应答与 Cookie 轮换回写）；模型目录合并客户端基线与网页 SSR 菜单
+  （含已开通的 `person-*` 托管模型），渠道内自动映射常见 WorkBuddy 模型名（`deepseek-v4.1-flash`、
+  `glm-5.4`、`kimi-k3.1-pro` 等）；通过 `<tool_call>` XML 提示词协议桥接支持客户端结构化工具调用；
+  额度查询支持套餐窗口与活动额度，签到仅做只读状态查询（不代发写接口，避免吞扣当日额度）。
+  支持粘贴 Cookie/JSON、本机客户端一键导入与 Chrome/Edge CDP 登录；后两者仅桌面网关可用，
+  **Android 内置网关请用「粘贴 Cookie / 会话 JSON」方式添加豆包账号**。
+- **跨渠道模型映射中继**：`maas:cn` 与 `doubao:cn` 注册进渠道前缀体系、密钥 `allowed_targets` /
+  `default_target` 与 `model_routes` 有序候选池；可在 Web 面板「模型与档位 → 模型路由」用
+  `override_catalog: true` + `targets` 配置 WorkBuddy / MaaS / 豆包候选链，首包前故障自动跨渠道顺延。
+- 随上游 v1.16.1–v1.16.2 带入：单账号粘性会话上限与保底积分覆盖、连续多号 `12153` 止损熔断门、
+  >2 MiB 边缘重置只读探针、配置页防风控保守预设、分散签到与账号顺序随机化、会话生命周期上报/心跳、
+  外部设备令牌双平台画像、原账号重新登录、`/v1/models` 展示白名单与标准 `meta`、公告中心、调试诊断与
+  TTFB/吐速统计、Cockpit 导出格式等。
+- Web 管理面板重新构建并嵌入：`tsc -b`、ESLint 0 warning、vitest 31 文件 / 274 项全绿、Vite 构建成功；
+  新增 MaaS / 豆包导入表单、额度展示与模型路由入口。
+- 原生 Android UI 本次不新增页面；新平台账号通过网关 API 与内嵌 Web 面板管理，原生端继续展示
+  WorkBuddy 账号池。保留本 fork 的 DSH `@` 路径引用脱敏、拦截取证落盘、启动可写自检与启动补签到等定制。
+- 许可与署名：`third_party/workbuddy2api-panel/` 与 APK assets 保留上游 `LICENSE` / `NOTICE`，新增
+  `PROVIDERS-NOTICE`（含豆包协议参考 `XDTrees/dsh-xdpool` 的 MIT 致谢）；README / THIRD_PARTY / 应用内
+  「设置 → 关于」同步更新版本号与署名。APK 版本 **3.17.0 / versionCode 42**。
+
+### 验证与产物
+
+- 网关：`go build ./...`、`go test ./... -run '^$'` 全包编译通过；新增定向回归
+  `TestTargetsRegisteredMaaSAndDoubao`、`TestMaaS*`、`TestDoubao*`、`TestMaaSAndDoubaoCrossPlatformRelay`
+  全绿；`TestSourceFilesHaveLicenseHeader` 通过；`gofmt -l cmd internal` 无输出。Windows 全量测试仍有
+  与上游既存的平台失败（`internal/providers` 的权限/路径断言、`cmd/server` 的路径/文件锁断言、
+  `internal/panel` 的 Windows 原地自更新用例），非本次修改引入。
+- 网关交叉编译：Go 1.26.0 + Android NDK r27.3，`libwb2api.so` arm64-v8a 30.44 MB /
+  `54D9CC13A91E1A17E5F1BBD06EF6426816DF377CC8DF3C218D6FCF249CD4849C`；x86_64 33.31 MB /
+  `F80295B61CECF68C4330BAC73968D0FCC09C746BC800919DF90B1D981DB2DB1B`；两个 ABI 的 ELF LOAD 段对齐均为
+  `0x4000`（16 KB），二进制字符串含 `1.17.0-beta.1`、`maas:cn`、`doubao:cn`、`console_cookie`、`agent_mode`。
+- Windows 网关冒烟（临时目录、临时配置）：`/readyz` 200；`/panel/api/overview` 返回
+  `version=1.17.0-beta.1`；`/panel/api/providers` 的 `targets` 含 `maas:cn` 与 `doubao:cn`；
+  `/panel/` 200 且返回新前端（标题 `WorkBuddy2API · 控制台`）。
+- Android：`testDebugUnitTest` 15 个测试类 / **103 项全绿**；`lintDebug` **0 error / 20 warning**
+  （均为既有类别：依赖版本提示、Compose Modifier 参数顺序、资源/路径/Manifest 提示等）；`assembleRelease` /
+  `assembleDebug` 成功；APK v2 签名验证通过，签名证书与 3.16.0 相同；`zipalign -c -P 16 4` 两个包均通过。
+- APK 元数据：`versionCode=42`、`versionName=3.17.0`；APK 内两个 ABI 的 `libwb2api.so` SHA-256 与
+  `jniLibs` 构建产物一致；assets 内已打包 `LICENSE`、`NOTICE`、`PROVIDERS-NOTICE`。
+- 产物：`release/Workbuddy-Agent-3.17.0.apk` 117.6 MiB（123,356,328 字节）
+  `A1C960A0652A77C4ADFB934F6C1B72FF5EE7121F1E816A2D45423E00DBADD824`；
+  `release/Workbuddy-Agent-3.17.0-debug.apk` 130.4 MiB（136,721,271 字节）
+  `E6CB39CED99B94740D7FD9498C142480EE789FFB79512DC3B2075B75356EB58C`。
+- 真机安装未执行（当前 `adb devices` 无连接设备）；网关与 Android 客户端契约已通过单测、构建和冒烟验证。
+
+---
+
 ## 3.16.0 — 2026-12-21
 
 ### 内置网关同步 yreidev/workbuddy2api-panel v1.16.0
