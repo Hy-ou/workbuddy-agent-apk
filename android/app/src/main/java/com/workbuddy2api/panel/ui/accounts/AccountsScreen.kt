@@ -29,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -60,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.workbuddy2api.panel.data.Account
+import com.workbuddy2api.panel.data.AccountAuth
 import com.workbuddy2api.panel.data.BulkAction
 import com.workbuddy2api.panel.data.ExportResult
 import com.workbuddy2api.panel.data.ImportResult
@@ -69,6 +72,10 @@ import com.workbuddy2api.panel.data.ProvidersPage
 import com.workbuddy2api.panel.data.WbHttpException
 import com.workbuddy2api.panel.data.WbRepository
 import com.workbuddy2api.panel.data.isWorkBuddyTarget
+import com.workbuddy2api.panel.data.proxyAccountSummary
+import com.workbuddy2api.panel.data.proxyBindSummary
+import com.workbuddy2api.panel.ui.proxies.BindProxySheet
+import com.workbuddy2api.panel.ui.proxies.ProxyPoolSelector
 import com.workbuddy2api.panel.ui.components.ConfirmDialog
 import com.workbuddy2api.panel.ui.components.EmptyState
 import com.workbuddy2api.panel.ui.components.ErrorBox
@@ -102,10 +109,11 @@ import java.time.Duration
 import java.time.Instant
 
 /** 账号列表的状态筛选标签（顺序与 [AccountsScreen] 中的 index 一一对应）。 */
-private val ACCOUNT_FILTERS = listOf("全部", "可用", "冷却", "暂停", "停用", "异常")
+private val ACCOUNT_FILTERS = listOf("全部", "需重登", "可用", "冷却", "暂停", "停用", "异常")
 
 /** 顶部溢出菜单里的批量动作（顺序即展示顺序）。 */
 private val BULK_ACTIONS = listOf(
+    BulkAction.LIVENESS_ALL,
     BulkAction.CHECKIN_ALL,
     BulkAction.TRAVEL_ALL,
     BulkAction.ACTIVITY_ALL,
@@ -120,7 +128,13 @@ private val BULK_ACTIONS = listOf(
  * 页面根是 Column（不建 Scaffold），顶部栏由本屏自带。
  */
 @Composable
-fun AccountsScreen(repo: WbRepository) {
+fun AccountsScreen(
+    repo: WbRepository,
+    authRefreshTick: Long = 0L,
+    onOpenProxies: () -> Unit = {},
+    requestedReloginUid: String? = null,
+    onReloginRequestConsumed: () -> Unit = {},
+) {
     val colors = LocalWbColors.current
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
@@ -135,6 +149,10 @@ fun AccountsScreen(repo: WbRepository) {
     var pendingBulk by remember { mutableStateOf<BulkAction?>(null) }
     var bulkRunning by remember { mutableStateOf(false) }
     var balanceRunning by remember { mutableStateOf(false) }
+    var selectMode by remember { mutableStateOf(false) }
+    var selectedUids by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBulkBindProxy by remember { mutableStateOf(false) }
+    var reloginAccountUid by remember { mutableStateOf<String?>(null) }
 
     // 凭证导出：网关侧早已实现（GET /panel/api/accounts[/{uid}]/export），Android 面板补入口。
     // 导出内容含 accessToken / refreshToken 明文，只写进用户通过系统文件选择器指定的位置。
@@ -177,18 +195,51 @@ fun AccountsScreen(repo: WbRepository) {
     // 显式命名 load，避免 vararg 与尾随 lambda 的解析歧义。
     val loader = rememberPollingLoader(intervalMs = 5000L, load = { repo.overview() })
     val providerLoader = rememberPollingLoader(5000L, section == 1, repo) { repo.providers() }
+    // 鉴权巡检完成信号到达时立即静默刷新列表，保证后台 401 巡检结果几秒内可见。
+    LaunchedEffect(authRefreshTick) {
+        if (authRefreshTick > 0L) loader.refresh(quiet = true)
+    }
     // Ready 带泛型参数，显式写出 Overview 以免裸类型推断问题。
     val overview = (loader.state as? Loadable.Ready<Overview>)?.data
     val providerPage = (providerLoader.state as? Loadable.Ready<ProvidersPage>)?.data
     val accounts = overview?.accounts ?: emptyList()
     val filtered = remember(accounts, query, filterIndex) { filterAccounts(accounts, query, filterIndex) }
+    val needReloginCount = remember(accounts) { accounts.count { AccountAuth.needsRelogin(it) } }
+    val proxyMap = overview?.proxies?.accounts.orEmpty()
+    LaunchedEffect(requestedReloginUid, accounts) {
+        val uid = requestedReloginUid ?: return@LaunchedEffect
+        section = 0
+        if (accounts.any { it.uid == uid }) {
+            reloginAccountUid = uid
+            onReloginRequestConsumed()
+        }
+    }
     val subtitle = if (section == 0) {
         overview?.let { ov ->
             val total = if (ov.total > 0) ov.total else ov.accounts.size
-            "共 $total 个 · 可用 ${ov.healthy}"
+            "共 $total 个 · 可用 ${ov.healthy}" + (if (needReloginCount > 0) " · $needReloginCount 个需重登" else "")
         }
     } else {
         providerPage?.let { "共 ${it.accounts.size} 个平台账号" } ?: "其他平台账号"
+    }
+
+    /** 批量测活（按选中 UID 走网关批量动作）。 */
+    fun runBulkLiveness(uids: List<String>) {
+        if (bulkRunning) return
+        bulkRunning = true
+        scope.launch {
+            try {
+                val res = repo.batchAccountAction("liveness", uids)
+                snackbar.showSnackbar(
+                    res.message.ifBlank { "已开始测活选中的 ${uids.size} 个账号，稍后查看测活结果" },
+                )
+            } catch (e: Exception) {
+                snackbar.showSnackbar(acctErrorMessage(e))
+            } finally {
+                bulkRunning = false
+                loader.refresh(quiet = true)
+            }
+        }
     }
 
     /** 顶栏刷新按钮：同步刷新全部账号额度后重载列表。 */
@@ -227,6 +278,19 @@ fun AccountsScreen(repo: WbRepository) {
 
     Column(Modifier.fillMaxSize()) {
         WbTopBar(title = "账号", subtitle = subtitle) {
+            IconButton(onClick = onOpenProxies) {
+                Icon(Icons.Outlined.Public, contentDescription = "代理池", tint = colors.ink)
+            }
+            if (section == 0 && accounts.isNotEmpty()) {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        selectMode = !selectMode
+                        selectedUids = emptySet()
+                    },
+                ) {
+                    Text(if (selectMode) "退出" else "多选", style = MaterialTheme.typography.labelMedium, color = colors.accent)
+                }
+            }
             val topBusy = if (section == 0) balanceRunning else providerLoader.refreshing
             IconButton(
                 onClick = { if (section == 0) refreshBalances() else providerLoader.refreshUser() },
@@ -255,6 +319,35 @@ fun AccountsScreen(repo: WbRepository) {
                             onClick = {
                                 overflowOpen = false
                                 exportAll()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("立即鉴权巡检", style = MaterialTheme.typography.bodyMedium) },
+                            enabled = !bulkRunning,
+                            onClick = {
+                                overflowOpen = false
+                                scope.launch {
+                                    val started = repo.triggerAuthCheck()
+                                    snackbar.showSnackbar(
+                                        if (started) "已开始后台鉴权巡检，失效账号会自动标为「需重新登录」"
+                                        else "当前服务端不支持在线鉴权巡检（或巡检正在运行）",
+                                    )
+                                    delay(2500)
+                                    loader.refresh(quiet = true)
+                                    delay(5000)
+                                    loader.refresh(quiet = true)
+                                }
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (selectMode) "批量绑定代理…" else "批量绑定代理（先进入多选）", style = MaterialTheme.typography.bodyMedium) },
+                            enabled = accounts.isNotEmpty(),
+                            onClick = {
+                                overflowOpen = false
+                                if (!selectMode) {
+                                    selectMode = true
+                                    selectedUids = filtered.map { it.uid }.toSet()
+                                }
                             },
                         )
                         BULK_ACTIONS.forEach { action ->
@@ -310,33 +403,93 @@ fun AccountsScreen(repo: WbRepository) {
                     is Loadable.Loading -> LoadingBox(Modifier.fillMaxSize())
                     is Loadable.Failed -> ErrorBox(s.message, onRetry = { loader.refresh() })
                     // 其余情况即 Ready：用上面已取出的 overview 渲染，避免裸泛型类型判断。
-                    else -> WbPullRefresh(
-                        refreshing = loader.refreshing,
-                        onRefresh = { loader.refreshUser() },
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        if (filtered.isEmpty()) {
-                            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
-                                item {
-                                    EmptyState(
-                                        title = if (accounts.isEmpty()) "还没有账号" else "没有匹配的账号",
-                                        subtitle = if (accounts.isEmpty()) {
-                                            "点右下角「添加账号」开始授权"
-                                        } else {
-                                            "换个筛选条件或搜索词试试"
+                    else -> Column(Modifier.fillMaxSize()) {
+                        if (needReloginCount > 0) {
+                            WbCard(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "$needReloginCount 个账号登录态失效（上游 401），需重新登录",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.bad,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    WbButton(
+                                        text = "去重登",
+                                        onClick = {
+                                            filterIndex = 1
+                                            accounts.firstOrNull { AccountAuth.needsRelogin(it) }?.let {
+                                                reloginAccountUid = it.uid
+                                            }
                                         },
+                                        primary = true,
+                                        tone = Tone.Bad,
                                     )
                                 }
                             }
-                        } else {
-                            LazyColumn(
+                        }
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            WbPullRefresh(
+                                refreshing = loader.refreshing,
+                                onRefresh = { loader.refreshUser() },
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                items(filtered, key = { it.uid }) { account ->
-                                    AccountCard(account = account, onClick = { selectedUid = account.uid })
+                                if (filtered.isEmpty()) {
+                                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+                                        item {
+                                            EmptyState(
+                                                title = if (accounts.isEmpty()) "还没有账号" else "没有匹配的账号",
+                                                subtitle = if (accounts.isEmpty()) {
+                                                    "点右下角「添加账号」开始授权"
+                                                } else {
+                                                    "换个筛选条件或搜索词试试"
+                                                },
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    LazyColumn(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = if (selectMode) 180.dp else 96.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        items(filtered, key = { it.uid }) { account ->
+                                            AccountCard(
+                                                account = account,
+                                                proxySummary = proxyAccountSummary(proxyMap[account.uid]),
+                                                selectMode = selectMode,
+                                                checked = account.uid in selectedUids,
+                                                onToggleSelect = {
+                                                    selectedUids = if (account.uid in selectedUids) selectedUids - account.uid else selectedUids + account.uid
+                                                },
+                                                onClick = {
+                                                    if (selectMode) {
+                                                        selectedUids = if (account.uid in selectedUids) selectedUids - account.uid else selectedUids + account.uid
+                                                    } else {
+                                                        selectedUid = account.uid
+                                                    }
+                                                },
+                                                onRelogin = { reloginAccountUid = account.uid },
+                                            )
+                                        }
+                                    }
                                 }
+                            }
+                            if (selectMode) {
+                                MultiSelectBar(
+                                    totalFiltered = filtered.size,
+                                    selectedCount = selectedUids.size,
+                                    onSelectAll = { selectedUids = filtered.map { it.uid }.toSet() },
+                                    onClear = { selectedUids = emptySet() },
+                                    onBindProxy = { if (selectedUids.isNotEmpty()) showBulkBindProxy = true },
+                                    onLiveness = {
+                                        if (selectedUids.isEmpty() || bulkRunning) return@MultiSelectBar
+                                        runBulkLiveness(selectedUids.toList())
+                                    },
+                                    modifier = Modifier.align(Alignment.BottomCenter),
+                                )
                             }
                         }
                     }
@@ -356,15 +509,41 @@ fun AccountsScreen(repo: WbRepository) {
                 )
             }
 
-            ExtendedFloatingActionButton(
-                text = { Text("添加账号", style = MaterialTheme.typography.labelLarge) },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                onClick = { showAddSheet = true },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                containerColor = colors.accent,
-                contentColor = colors.bg,
-            )
+            if (!selectMode) {
+                ExtendedFloatingActionButton(
+                    text = { Text("添加账号", style = MaterialTheme.typography.labelLarge) },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    onClick = { showAddSheet = true },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                    containerColor = colors.accent,
+                    contentColor = colors.bg,
+                )
+            }
         }
+    }
+
+    if (showBulkBindProxy && selectedUids.isNotEmpty()) {
+        BindProxySheet(
+            repo = repo,
+            uids = selectedUids.toList(),
+            accountNames = accounts.associate { it.uid to it.nickname.ifBlank { it.uid.take(8) } },
+            onDismiss = { showBulkBindProxy = false },
+            onChanged = {
+                loader.refresh(quiet = true)
+                selectMode = false
+                selectedUids = emptySet()
+            },
+        )
+    }
+
+    val reloginTarget = reloginAccountUid?.let { uid -> accounts.firstOrNull { it.uid == uid } }
+    if (reloginTarget != null) {
+        ReloginAccountSheet(
+            repo = repo,
+            account = reloginTarget,
+            onDismiss = { reloginAccountUid = null },
+            onChanged = { loader.refresh(quiet = true) },
+        )
     }
 
     // 详情弹层：从最新一轮轮询结果里取账号，保证弹层内数据也是实时的。
@@ -386,6 +565,7 @@ fun AccountsScreen(repo: WbRepository) {
             } else {
                 0
             },
+            onOpenProxies = onOpenProxies,
             onDismiss = { showAddSheet = false },
             onChanged = {
                 loader.refresh(quiet = true)
@@ -420,12 +600,25 @@ fun AccountsScreen(repo: WbRepository) {
 
 /** 单张账号卡片：昵称/版本/状态 + UID/成功数 + 额度进度 + 冷却信息 + 用量摘要。 */
 @Composable
-private fun AccountCard(account: Account, onClick: () -> Unit) {
+private fun AccountCard(
+    account: Account,
+    proxySummary: String?,
+    selectMode: Boolean,
+    checked: Boolean,
+    onToggleSelect: () -> Unit,
+    onClick: () -> Unit,
+    onRelogin: () -> Unit,
+) {
     val colors = LocalWbColors.current
     val state = acctState(account)
+    val needRelogin = AccountAuth.needsRelogin(account)
+    val authSuspect = AccountAuth.isAuthSuspect(account)
 
     WbCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selectMode) {
+                Checkbox(checked = checked, onCheckedChange = { onToggleSelect() })
+            }
             Text(
                 text = account.nickname.ifBlank { "未命名账号" },
                 style = MaterialTheme.typography.titleMedium,
@@ -442,6 +635,40 @@ private fun AccountCard(account: Account, onClick: () -> Unit) {
             }
             Spacer(Modifier.width(8.dp))
             StatusChip(text = acctStatusLabel(state), tone = acctStatusTone(state))
+        }
+
+        if (needRelogin || authSuspect || proxySummary != null || account.proxyBlocked.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    when {
+                        needRelogin -> {
+                            Text("需重新登录 · 登录态已失效", style = MaterialTheme.typography.bodySmall, color = colors.bad)
+                            Text(AccountAuth.shortReason(account), style = MaterialTheme.typography.labelSmall, color = colors.ink3, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        authSuspect -> {
+                            Text("鉴权异常预警 · ${AccountAuth.shortReason(account)}", style = MaterialTheme.typography.bodySmall, color = colors.warn, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        account.proxyBlocked.isNotBlank() -> {
+                            Text("代理暂停：${account.proxyBlocked}", style = MaterialTheme.typography.bodySmall, color = colors.warn, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (proxySummary != null) {
+                        Text("代理：$proxySummary", style = MaterialTheme.typography.labelSmall, color = colors.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    } else if (state == AcctState.Available || state == AcctState.Cooling) {
+                        Text("出口：默认线路（未绑代理）", style = MaterialTheme.typography.labelSmall, color = colors.ink3)
+                    }
+                }
+                if (needRelogin && !selectMode) {
+                    Spacer(Modifier.width(8.dp))
+                    WbButton(
+                        text = "重新登录",
+                        onClick = onRelogin,
+                        primary = true,
+                        tone = Tone.Bad,
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(6.dp))
@@ -501,6 +728,7 @@ private fun AccountCard(account: Account, onClick: () -> Unit) {
             AcctState.Paused -> "已暂停选号" to colors.ink3
             AcctState.Disabled -> "已禁用" to colors.bad
             AcctState.Breaker -> "熔断中 · 剩余 ${remainText(acctBreakerRemaining(account))}" to colors.bad
+            AcctState.AuthInvalid -> null // 上面鉴权卡片已展示
             AcctState.Available -> null
         }
         if (stateLine != null) {
@@ -547,8 +775,8 @@ internal fun EnterpriseChip(modifier: Modifier = Modifier) {
     }
 }
 
-/** 账号展示状态（按服务端语义归并）。 */
-internal enum class AcctState { Available, Cooling, Paused, Disabled, Breaker }
+/** 账号展示状态（按服务端语义归并；需重新登录优先于冷却/暂停/停用展示）。 */
+internal enum class AcctState { AuthInvalid, Available, Cooling, Paused, Disabled, Breaker }
 
 /** 熔断剩余秒数（breaker_until 为空或已过期时为 0）。 */
 internal fun acctBreakerRemaining(account: Account): Long {
@@ -557,8 +785,9 @@ internal fun acctBreakerRemaining(account: Account): Long {
     return Duration.between(Instant.now(), until).seconds.coerceAtLeast(0)
 }
 
-/** 账号当前状态：禁用 > 冷却 > 暂停 > 熔断 > 可用。 */
+/** 账号当前状态：需重登 > 停用 > 冷却 > 暂停 > 熔断 > 可用。 */
 internal fun acctState(account: Account): AcctState = when {
+    AccountAuth.needsRelogin(account) -> AcctState.AuthInvalid
     account.disabled -> AcctState.Disabled
     account.cooling -> AcctState.Cooling
     account.paused -> AcctState.Paused
@@ -568,6 +797,7 @@ internal fun acctState(account: Account): AcctState = when {
 
 /** 状态标签文案。 */
 internal fun acctStatusLabel(state: AcctState): String = when (state) {
+    AcctState.AuthInvalid -> AccountAuth.RELOGIN_LABEL
     AcctState.Available -> "可用"
     AcctState.Cooling -> "冷却"
     AcctState.Paused -> "暂停"
@@ -577,6 +807,7 @@ internal fun acctStatusLabel(state: AcctState): String = when (state) {
 
 /** 状态语义色：健康绿、冷却黄、禁用/熔断红、暂停灰。 */
 internal fun acctStatusTone(state: AcctState): Tone = when (state) {
+    AcctState.AuthInvalid -> Tone.Bad
     AcctState.Available -> Tone.Ok
     AcctState.Cooling -> Tone.Warn
     AcctState.Paused -> Tone.Neutral
@@ -614,21 +845,50 @@ internal fun acctCreditsTone(account: Account): Tone {
     }
 }
 
-/** 按搜索词 + 状态筛选账号。 */
-private fun filterAccounts(accounts: List<Account>, query: String, filterIndex: Int): List<Account> {
+/** 按搜索词 + 状态筛选账号（filterIndex：0全部 1需重登 2可用 3冷却 4暂停 5停用 6异常）。 */
+internal fun filterAccounts(accounts: List<Account>, query: String, filterIndex: Int): List<Account> {
     val q = query.trim().lowercase()
     return accounts.filter { account ->
         val matchQuery = q.isEmpty() ||
             account.nickname.lowercase().contains(q) ||
-            account.uid.lowercase().contains(q)
+            account.uid.lowercase().contains(q) ||
+            account.note.lowercase().contains(q)
         if (!matchQuery) return@filter false
         when (filterIndex) {
-            1 -> acctState(account) == AcctState.Available
-            2 -> acctState(account) == AcctState.Cooling
-            3 -> acctState(account) == AcctState.Paused
-            4 -> acctState(account) == AcctState.Disabled
-            5 -> acctState(account) == AcctState.Breaker || account.consecutiveFails > 0
+            1 -> AccountAuth.needsRelogin(account)
+            2 -> acctState(account) == AcctState.Available
+            3 -> acctState(account) == AcctState.Cooling
+            4 -> acctState(account) == AcctState.Paused
+            5 -> acctState(account) == AcctState.Disabled
+            6 -> acctState(account) == AcctState.Breaker || account.consecutiveFails > 0 || AccountAuth.isAuthSuspect(account)
             else -> true
+        }
+    }
+}
+
+/** 多选模式下的悬浮操作栏：批量绑代理 / 批量测活。 */
+@Composable
+private fun MultiSelectBar(
+    totalFiltered: Int,
+    selectedCount: Int,
+    onSelectAll: () -> Unit,
+    onClear: () -> Unit,
+    onBindProxy: () -> Unit,
+    onLiveness: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalWbColors.current
+    WbCard(modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("已选 $selectedCount / $totalFiltered", style = MaterialTheme.typography.titleSmall, color = colors.ink, modifier = Modifier.weight(1f))
+            WbButton("全选本页", onClick = onSelectAll)
+            Spacer(Modifier.width(8.dp))
+            WbButton("清空", onClick = onClear)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WbButton("绑定代理 IP", onClick = onBindProxy, modifier = Modifier.weight(1f), primary = true, enabled = selectedCount > 0)
+            WbButton("批量测活", onClick = onLiveness, modifier = Modifier.weight(1f), enabled = selectedCount > 0)
         }
     }
 }
@@ -644,6 +904,7 @@ private fun filterAccounts(accounts: List<Account>, query: String, filterIndex: 
 private fun AddAccountSheet(
     repo: WbRepository,
     defaultTargetIndex: Int = 0,
+    onOpenProxies: () -> Unit = {},
     onDismiss: () -> Unit,
     onChanged: () -> Unit,
     onProviderChanged: () -> Unit = onChanged,
@@ -666,6 +927,9 @@ private fun AddAccountSheet(
     var done by remember { mutableStateOf(false) }
     var doneNickname by remember { mutableStateOf<String?>(null) }
     var doneCredits by remember { mutableStateOf<Double?>(null) }
+    var loginPool by remember { mutableStateOf("") }
+    var importPool by remember { mutableStateOf("") }
+    var doneProxyInfo by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(target) {
         mode = 0
@@ -676,6 +940,7 @@ private fun AddAccountSheet(
         done = false
         doneNickname = null
         doneCredits = null
+        doneProxyInfo = null
     }
 
     /** 用系统浏览器打开授权页；没有浏览器时降级为提示。 */
@@ -696,7 +961,7 @@ private fun AddAccountSheet(
         error = null
         scope.launch {
             try {
-                val start = repo.loginStart(realm)
+                val start = repo.loginStart(realm, pool = loginPool)
                 // 服务端可能用 200 + error 返回失败，或缺少 url/state，这里统一兜底。
                 if (start.url.isBlank() || start.state.isBlank()) {
                     error = start.error.ifBlank { "服务端未返回授权链接" }
@@ -724,9 +989,17 @@ private fun AddAccountSheet(
                 if (poll.done) {
                     doneNickname = poll.nickname
                     doneCredits = poll.credits
+                    doneProxyInfo = poll.proxy?.let { pv ->
+                        when {
+                            pv.proxyName.isNotBlank() && pv.exitIp.isNotBlank() -> "分配代理：${pv.proxyName} · 出口 ${pv.exitIp}"
+                            pv.proxyName.isNotBlank() -> "分配代理：${pv.proxyName}"
+                            pv.waiting -> "已进入代理池等待分配可用代理"
+                            else -> null
+                        }
+                    }
                     done = true
                     onChanged()
-                    delay(1500L)
+                    delay(if (poll.proxy != null || loginPool.isNotBlank()) 2600L else 1500L)
                     onDismiss()
                     break
                 }
@@ -791,6 +1064,7 @@ private fun AddAccountSheet(
                     repo = repo,
                     onDismiss = onDismiss,
                     onChanged = onProviderChanged,
+                    onOpenProxies = onOpenProxies,
                 )
             } else {
                 FilterChips(
@@ -799,10 +1073,34 @@ private fun AddAccountSheet(
                     onSelect = { mode = it },
                 )
                 if (mode == 1) {
-                    Spacer(Modifier.height(16.dp))
-                    ImportJsonPane(repo = repo, onDismiss = onDismiss, onChanged = onChanged)
+                    Spacer(Modifier.height(14.dp))
+                    ProxyPoolSelector(
+                        repo = repo,
+                        value = importPool,
+                        onValueChange = { importPool = it },
+                        label = "导入账号的代理池",
+                        onOpenProxyManager = {
+                            onDismiss()
+                            onOpenProxies()
+                        },
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    ImportJsonPane(repo = repo, proxyPool = importPool, onDismiss = onDismiss, onChanged = onChanged)
                 } else {
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(14.dp))
+                    if (loginState == null && !done) {
+                        ProxyPoolSelector(
+                            repo = repo,
+                            value = loginPool,
+                            onValueChange = { loginPool = it },
+                            label = "登录代理池（授权请求与账号都走该池 IP）",
+                            onOpenProxyManager = {
+                                onDismiss()
+                                onOpenProxies()
+                            },
+                        )
+                        Spacer(Modifier.height(14.dp))
+                    }
                     when {
                         done -> {
                             Text("授权成功", style = MaterialTheme.typography.titleMedium, color = colors.ok)
@@ -815,6 +1113,10 @@ private fun AddAccountSheet(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.ink2,
                             )
+                            doneProxyInfo?.let {
+                                Spacer(Modifier.height(4.dp))
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = colors.accent)
+                            }
                         }
 
                         loginState != null -> {
@@ -883,6 +1185,7 @@ private const val IMPORT_JSON_MAX_BYTES = 32 * 1024 * 1024
 @Composable
 private fun ImportJsonPane(
     repo: WbRepository,
+    proxyPool: String = "",
     onDismiss: () -> Unit,
     onChanged: () -> Unit,
 ) {
@@ -911,7 +1214,7 @@ private fun ImportJsonPane(
                 if (bytes.isEmpty()) throw IllegalStateException("文件为空")
                 if (bytes.size > IMPORT_JSON_MAX_BYTES) throw IllegalStateException("文件超过 32 MB，无法导入")
                 fileName = name
-                val res = repo.importCockpit(name, bytes)
+                val res = repo.importCockpit(name, bytes, proxyPool = proxyPool)
                 if (res.ok) {
                     result = res
                     onChanged()

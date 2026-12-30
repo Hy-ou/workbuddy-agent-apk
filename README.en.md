@@ -76,6 +76,18 @@ The app also includes a native assistant and a DSH console for testing the accou
 - **Remote mode**: connect to an existing `workbuddy2api` server instead of the embedded one.
 - **Optional extras**: accessibility phone control, Shizuku, virtual display, DSH plugins and Termux toolchain (grouped under **Settings → Extensions & Tools**).
 
+## Sponsorship
+
+<p align="center">
+  <a href="https://www.ipwo.net/?ref=githubagentapk" target="_blank">
+    <img src="assets/sponsor/ipwo-banner.jpg" alt="IPWO Residential Proxies" width="100%" />
+  </a>
+</p>
+
+For AI developers and cross-border users, IPWO provides rotating residential proxies, static residential proxies, and unlimited residential proxies, with residential proxy resources covering 195+ regions. Supporting HTTP(S) and SOCKS5, IPWO is ideal for accessing overseas AI services, API connections, and multi-region network testing. Rotating proxies include a free 2GB trial, and static proxies start as low as ¥9.9/month per IP. Discount code: **0202**
+
+<a href="https://www.ipwo.net/?ref=githubagentapk" target="_blank">Click here to visit the official website</a>
+
 ## Quick start
 
 ### 1. Install

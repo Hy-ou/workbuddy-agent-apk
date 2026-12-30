@@ -36,6 +36,11 @@ import com.workbuddy2api.panel.data.ProviderQuotaPackage
 import com.workbuddy2api.panel.data.ProviderQuotaStatus
 import com.workbuddy2api.panel.data.ProvidersPage
 import com.workbuddy2api.panel.data.WbRepository
+import com.workbuddy2api.panel.data.ProxiesResp
+import com.workbuddy2api.panel.data.proxyExitLine
+import com.workbuddy2api.panel.data.proxyStatusText
+import com.workbuddy2api.panel.ui.proxies.ProviderProxySelector
+import com.workbuddy2api.panel.ui.proxies.rememberProxiesLoader
 import com.workbuddy2api.panel.data.providerCheckinSummary
 import com.workbuddy2api.panel.data.providerSupportsCheckin
 import com.workbuddy2api.panel.data.providerTargetLabel
@@ -200,6 +205,10 @@ private fun ProviderAccountCard(
     val status = providerStatus(account)
     val targets = account.targets.joinToString(" / ") { providerTargetLabel(it) }
     val canCheckin = providerSupportsCheckin(account.targets)
+    val proxyLoader = rememberProxiesLoader(repo, account.proxyId)
+    val boundProxy = remember((proxyLoader.state as? Loadable.Ready<ProxiesResp>)?.data, account.proxyId) {
+        (proxyLoader.state as? Loadable.Ready<ProxiesResp>)?.data?.view?.proxies?.firstOrNull { it.id == account.proxyId }
+    }
 
     WbCard(onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -240,6 +249,17 @@ private fun ProviderAccountCard(
             )
         }
         Spacer(Modifier.height(4.dp))
+        if (account.proxyId.isNotBlank()) {
+            Text(
+                text = if (boundProxy != null) "代理：${boundProxy.name} · ${boundProxy.health.exit?.ip?.ifBlank { boundProxy.host } ?: boundProxy.host}"
+                else "已绑定代理 ID：${account.proxyId.take(10)}…",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+        }
         Text(
             text = buildString {
                 append("模型 ${account.models.size} 个")
@@ -381,6 +401,62 @@ private fun ProviderAccountDetailSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.bad,
                 )
+            }
+
+            // 代理绑定（平台账号走显式单代理）
+            Spacer(Modifier.height(12.dp))
+            val proxyLoader = rememberProxiesLoader(repo, account.accountId)
+            val proxies = (proxyLoader.state as? Loadable.Ready<ProxiesResp>)?.data?.view?.proxies.orEmpty()
+            var selectedProxyId by remember(account.accountId, account.proxyId) { mutableStateOf(account.proxyId) }
+            var proxySaving by remember(account.accountId) { mutableStateOf(false) }
+            SectionHeader(title = "出站代理（IP 隔离防风控）")
+            WbCard {
+                if (proxies.isEmpty()) {
+                    Text(
+                        "尚未导入代理。到「设置 → 代理池」导入代理 IP 后，即可在此指定该账号的出站 IP。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.ink3,
+                    )
+                } else {
+                    ProviderProxySelector(
+                        repo = repo,
+                        proxyId = selectedProxyId,
+                        onProxyChange = { selectedProxyId = it },
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    val changed = selectedProxyId != account.proxyId
+                    WbButton(
+                        text = if (proxySaving) "保存中…" else if (changed) "保存代理绑定" else "保存 / 应用代理",
+                        onClick = {
+                            if (proxySaving) return@WbButton
+                            proxySaving = true
+                            scope.launch {
+                                try {
+                                    val r = repo.providerBindProxy(account.accountId, selectedProxyId)
+                                    snackbar.showSnackbar(
+                                        if (r.ok) {
+                                            if (selectedProxyId.isBlank()) "已解绑代理，恢复默认线路" else "代理已绑定到该账号"
+                                        } else "保存失败：${r.error.ifBlank { r.message }}",
+                                    )
+                                    onChanged()
+                                } catch (e: Exception) {
+                                    snackbar.showSnackbar("保存代理失败：${e.message}")
+                                } finally {
+                                    proxySaving = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        primary = changed,
+                        enabled = !proxySaving,
+                    )
+                    val boundPx = proxies.firstOrNull { it.id == account.proxyId }
+                    if (boundPx != null) {
+                        Spacer(Modifier.height(6.dp))
+                        val (stTxt, _) = proxyStatusText(boundPx)
+                        Text("当前生效：${boundPx.name}（$stTxt） · ${proxyExitLine(boundPx)}", style = MaterialTheme.typography.bodySmall, color = colors.accent)
+                    }
+                }
             }
 
             Spacer(Modifier.height(12.dp))

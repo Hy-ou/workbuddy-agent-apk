@@ -3,22 +3,31 @@ package com.workbuddy2api.panel.ui.overview
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.workbuddy2api.panel.data.AccountAuth
 import com.workbuddy2api.panel.data.BulkAction
 import com.workbuddy2api.panel.data.LogEntry
 import com.workbuddy2api.panel.data.WbRepository
@@ -26,6 +35,10 @@ import com.workbuddy2api.panel.ui.components.ConfirmDialog
 import com.workbuddy2api.panel.ui.components.ErrorBox
 import com.workbuddy2api.panel.ui.components.LoadingBox
 import com.workbuddy2api.panel.ui.components.LocalSnackbar
+import com.workbuddy2api.panel.ui.components.StatusChip
+import com.workbuddy2api.panel.ui.components.Tone
+import com.workbuddy2api.panel.ui.components.WbButton
+import com.workbuddy2api.panel.ui.components.WbCard
 import com.workbuddy2api.panel.ui.components.WbPullRefresh
 import com.workbuddy2api.panel.ui.components.WbRefreshIcon
 import com.workbuddy2api.panel.ui.components.WbTopBar
@@ -46,6 +59,8 @@ fun OverviewScreen(
     repo: WbRepository,
     onGoAccounts: () -> Unit,
     onGoLogs: () -> Unit,
+    onGoProxies: () -> Unit = {},
+    authRefreshTick: Long = 0L,
 ) {
     val wb = LocalWbColors.current
     val snackbar = LocalSnackbar.current
@@ -53,6 +68,9 @@ fun OverviewScreen(
 
     val overview = rememberPollingLoader(5_000) { repo.overview() }
     val logsLoader = rememberPollingLoader(8_000) { repo.logs() }
+    androidx.compose.runtime.LaunchedEffect(authRefreshTick) {
+        if (authRefreshTick > 0L) overview.refresh(quiet = true)
+    }
 
     var pending by remember { mutableStateOf<BulkAction?>(null) }
     var running by remember { mutableStateOf(false) }
@@ -84,6 +102,58 @@ fun OverviewScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
+                        val needRelogin = st.data.accounts.filter { AccountAuth.needsRelogin(it) }
+                        if (needRelogin.isNotEmpty()) {
+                            item(key = "auth-warning") {
+                                WbCard(Modifier.fillMaxWidth(), onClick = onGoAccounts) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.VpnKey, contentDescription = null, tint = wb.bad, modifier = Modifier.height(20.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                                            Text(
+                                                "${needRelogin.size} 个账号登录态已失效（上游 401），需重新登录",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = wb.bad,
+                                            )
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                needRelogin.joinToString("、") { it.nickname.ifBlank { it.uid.take(8) } }.take(90),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = wb.ink2,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    WbButton("去重新登录", onClick = onGoAccounts, modifier = Modifier.fillMaxWidth(), primary = true, tone = Tone.Bad)
+                                }
+                            }
+                        }
+                        val pxSummary = st.data.proxies
+                        if (pxSummary != null && (st.data.proxyBlocked > 0 || pxSummary.warnings.let { w -> w != null && (w.down > 0 || w.waiting > 0) } || pxSummary.requireBound)) {
+                            item(key = "proxy-warning") {
+                                WbCard(Modifier.fillMaxWidth(), onClick = onGoProxies) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                                            Text("代理池提醒", style = MaterialTheme.typography.titleSmall, color = wb.warn)
+                                            Spacer(Modifier.height(4.dp))
+                                            val w = pxSummary.warnings
+                                            Text(
+                                                buildString {
+                                                    append("共 ${pxSummary.proxies} 个代理 · ${pxSummary.pools} 个池")
+                                                    if (st.data.proxyBlocked > 0) append(" · 因代理暂停 ${st.data.proxyBlocked} 号")
+                                                    if (w != null && w.waiting > 0) append(" · 等代理 ${w.waiting} 号")
+                                                    if (w != null && w.down > 0) append(" · 代理不通 ${w.down}")
+                                                    if (pxSummary.requireBound) append(" · 已开启「只许走号的代理」")
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = wb.ink2,
+                                            )
+                                        }
+                                        StatusChip("查看", Tone.Warn)
+                                    }
+                                }
+                            }
+                        }
                         item { PoolSummaryCard(st.data) }
                         item { TotalCreditsCard(st.data.accounts) }
                         item {

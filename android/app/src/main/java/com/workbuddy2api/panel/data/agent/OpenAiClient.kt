@@ -16,6 +16,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -302,13 +303,51 @@ class OpenAiClient(baseUrl: String, apiKey: String) : Closeable {
         return text.ifEmpty { null }
     }
 
-    /** 非 2xx 统一转成带中文提示的 [WbHttpException]。 */
-    private fun httpError(code: Int, body: String): Exception = when (code) {
-        401, 403 -> WbHttpException(code, body, "API Key 无效或已失效（HTTP $code）")
-        404 -> WbHttpException(code, body, "接口不存在（HTTP 404）：请确认地址指向网关或兼容服务")
-        429 -> WbHttpException(code, body, "请求过于频繁或额度不足，请稍后重试（HTTP 429）")
-        in 500..599 -> WbHttpException(code, body, "服务端异常（HTTP $code）${serverMessage(body)}")
-        else -> WbHttpException(code, body, "请求失败（HTTP $code）${serverMessage(body)}")
+    /**
+     * 非 2xx 统一转成带中文提示的 [WbHttpException]。
+     *
+     * 关键区分：HTTP 401 且 code 不是 `invalid_api_key` 时不一定是本机网关的 API Key 错了
+     * （上游账号 401 / 号池鉴权失效时网关可能回 401/503 并带 `account_auth_invalid`、12153 或上游原文）；
+     * 必须给出「账号登录态失效，请重新登录」的可执行提示，而不是误报「API Key 无效」。
+     */
+    private fun httpError(status: Int, body: String): Exception {
+        val code = errorCode(body)
+        val msg = serverMessage(body)
+        val isAccountAuthIssue = code == "account_auth_invalid" ||
+            code == "session_dead_circuit_open" ||
+            body.contains("account_auth_invalid") ||
+            com.workbuddy2api.panel.data.WbErrors.isAccountAuthExpired(msg) ||
+            com.workbuddy2api.panel.data.AccountAuth.isAuthErrorText(msg)
+        return when {
+            isAccountAuthIssue -> WbHttpException(
+                status, body,
+                "部分账号登录态已失效（上游 401），请到「账号」页重新登录授权",
+                if (code.isNotBlank()) code else "account_auth_invalid",
+            )
+            code == "invalid_api_key" || code == "key_deleted" || code == "key_disabled" || code == "key_expired" ||
+                status == 401 || status == 403 ->
+                WbHttpException(status, body, "网关 API Key 无效或已失效（HTTP $status）", code)
+            status == 404 -> WbHttpException(status, body, "接口不存在（HTTP 404）：请确认地址指向网关或兼容服务", code)
+            status == 429 -> WbHttpException(status, body, "请求过于频繁或额度不足，请稍后重试（HTTP 429）$msg", code)
+            status in 500..599 -> WbHttpException(
+                status, body,
+                if (msg.isNotBlank()) "服务暂时不可用（HTTP $status）：${msg.take(200)}" else "服务端异常（HTTP $status）",
+                code,
+            )
+            else -> WbHttpException(status, body, "请求失败（HTTP $status）$msg", code)
+        }
+    }
+
+    private fun errorCode(body: String): String {
+        if (body.isBlank()) return ""
+        return runCatching {
+            val obj = WbJson.parseToJsonElement(body).jsonObject
+            val err = obj["error"]
+            when (err) {
+                is JsonObject -> err["code"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                else -> obj["code"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            }
+        }.getOrDefault("")
     }
 
     /** 从错误响应体里抠出服务端 message，附在中文提示后面（最多 200 字）。 */

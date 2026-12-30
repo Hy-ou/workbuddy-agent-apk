@@ -135,8 +135,22 @@ internal fun buildSystemPrompt(base: String, toolsEnabled: Boolean): String {
     return core + "\n\n" + tool
 }
 
-/** 429 / 503 是上游最常见的瞬时限流，重试同一请求即可（最多两次）。 */
+/** 鉴权失效（上游 401）不可通过客户端重试恢复，必须重新登录账号。 */
+internal fun isAuthFailure(e: Throwable): Boolean {
+    if (e is WbHttpException) {
+        if (e.code == "account_auth_invalid" || e.code == "session_dead_circuit_open") return true
+        if (com.workbuddy2api.panel.data.AccountAuth.isAuthErrorText(e.body) ||
+            com.workbuddy2api.panel.data.AccountAuth.isAuthErrorText(e.message)
+        ) {
+            return true
+        }
+    }
+    return com.workbuddy2api.panel.data.AccountAuth.isAuthErrorText(e.message.orEmpty())
+}
+
+/** 429 / 503 是上游最常见的瞬时限流可短重试；但上游账号 401 鉴权失效绝不重试（避免连续拉号送 401）。 */
 private fun isRetryable(e: Throwable): Boolean {
+    if (isAuthFailure(e)) return false
     if (e is WbHttpException && (e.status == 429 || e.status == 503)) return true
     val msg = e.message.orEmpty()
     return msg.contains("429") || msg.contains("503")
@@ -222,11 +236,24 @@ internal fun sanitizePendingMessages(list: List<ChatMessage>): List<ChatMessage>
 
 /** 单条消息：按 role 分发到用户 / 助手 / 工具三种气泡。 */
 @Composable
-internal fun ChatBubble(message: ChatMessage) {
-    when (message.role.lowercase()) {
-        "user" -> UserBubble(message.content)
-        "tool" -> ToolBubble(message.content)
-        else -> AssistantBubble(message)
+internal fun ChatBubble(message: ChatMessage, onGoRelogin: () -> Unit = {}) {
+    val isAuthErr = message.role.lowercase() == "assistant" &&
+        (message.content.contains("账号登录态已失效") || message.content.contains("重新登录授权") || message.content.contains("account_auth_invalid"))
+    Column(Modifier.fillMaxWidth()) {
+        when (message.role.lowercase()) {
+            "user" -> UserBubble(message.content)
+            "tool" -> ToolBubble(message.content)
+            else -> AssistantBubble(message)
+        }
+        if (isAuthErr) {
+            Spacer(Modifier.height(6.dp))
+            com.workbuddy2api.panel.ui.components.WbButton(
+                text = "前往「账号」页重新登录失效账号",
+                onClick = onGoRelogin,
+                primary = true,
+                tone = com.workbuddy2api.panel.ui.components.Tone.Bad,
+            )
+        }
     }
 }
 

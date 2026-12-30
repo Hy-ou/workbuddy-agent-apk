@@ -4,6 +4,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -23,8 +25,36 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** 带 HTTP 状态的异常：message 已是可直接展示的中文。 */
-class WbHttpException(val status: Int, val body: String, override val message: String) : Exception(message)
+/**
+ * 带 HTTP 状态的异常：message 已是可直接展示的中文。
+ *
+ * [code] 是服务端结构化错误码（OpenAI 信封 `error.code` 或面板 `error`），
+ * 例如 `account_auth_invalid`（上游账号 401 失效）与网关自身的 `invalid_api_key`（API Key 错）。
+ */
+class WbHttpException(
+    val status: Int,
+    val body: String,
+    override val message: String,
+    val code: String = "",
+) : Exception(message)
+
+/** 从响应体里解析 `(error.code, error.message 或 error 字符串)`。 */
+internal fun parseWbErrorEnvelope(body: String): Pair<String, String> {
+    if (body.isBlank()) return "" to ""
+    return runCatching {
+        val obj = WbJson.parseToJsonElement(body).jsonObject
+        val errEl = obj["error"]
+        if (errEl is JsonObject) {
+            val code = (errEl["code"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val msg = (errEl["message"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            code to msg
+        } else {
+            val msg = (errEl as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val code = (obj["code"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            code to msg
+        }
+    }.getOrDefault("" to "")
+}
 
 /** 原始响应：body + 全部响应头（头名大小写不敏感）。 */
 class WbRawResponse(val body: String, val headers: Map<String, String>) {
@@ -74,13 +104,24 @@ class WbApi(baseUrl: String, private val apiKey: String) : Closeable {
         try {
             val resp = call.awaitResult()
             if (!resp.successful) {
+                val (code, msg) = parseWbErrorEnvelope(resp.text)
+                val authFailed = code == "account_auth_invalid" || code == "session_dead_circuit_open" ||
+                    resp.text.contains("account_auth_invalid")
                 when (resp.code) {
-                    401 -> throw WbHttpException(401, resp.text, "API Key 无效或已变更")
+                    401 -> if (authFailed && code != "invalid_api_key") {
+                        throw WbHttpException(401, resp.text, "部分账号登录态已失效（上游 401），请到「账号」页重新登录", code)
+                    } else {
+                        throw WbHttpException(401, resp.text, "API Key 无效或已变更", code)
+                    }
                     else -> throw WbHttpException(
                         resp.code,
                         resp.text,
-                        parseErrorMessage(resp.text)?.let(WbErrors::humanize)
-                            ?: "请求失败（HTTP ${resp.code}）",
+                        when {
+                            authFailed -> "部分账号登录态已失效（上游 401），请到「账号」页重新登录"
+                            msg.isNotBlank() -> WbErrors.humanize(msg)
+                            else -> "请求失败（HTTP ${resp.code}）"
+                        },
+                        code,
                     )
                 }
             }
@@ -109,11 +150,15 @@ class WbApi(baseUrl: String, private val apiKey: String) : Closeable {
         bytes: ByteArray,
         fieldName: String = "file",
         timeoutSec: Long = 300,
+        extraFields: Map<String, String> = emptyMap(),
     ): String {
-        val body = MultipartBody.Builder()
+        val builder = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
-            .addFormDataPart(fieldName, fileName, bytes.toRequestBody(jsonMedia))
-            .build()
+        extraFields.forEach { (k, v) ->
+            if (v.isNotBlank()) builder.addFormDataPart(k, v)
+        }
+        builder.addFormDataPart(fieldName, fileName, bytes.toRequestBody(jsonMedia))
+        val body = builder.build()
         return execute(path, body, timeoutSec, uploadClient)
     }
 
@@ -136,13 +181,24 @@ class WbApi(baseUrl: String, private val apiKey: String) : Closeable {
             try {
                 val resp = call.awaitResult()
                 if (!resp.successful) {
+                    val (code, msg) = parseWbErrorEnvelope(resp.text)
+                    val authFailed = code == "account_auth_invalid" || code == "session_dead_circuit_open" ||
+                        resp.text.contains("account_auth_invalid")
                     when (resp.code) {
-                        401 -> throw WbHttpException(401, resp.text, "API Key 无效或已变更")
+                        401 -> if (authFailed && code != "invalid_api_key") {
+                            throw WbHttpException(401, resp.text, "部分账号登录态已失效（上游 401），请到「账号」页重新登录", code)
+                        } else {
+                            throw WbHttpException(401, resp.text, "API Key 无效或已变更", code)
+                        }
                         else -> throw WbHttpException(
                             resp.code,
                             resp.text,
-                            parseErrorMessage(resp.text)?.let(WbErrors::humanize)
-                                ?: "请求失败（HTTP ${resp.code}）",
+                            when {
+                                authFailed -> "部分账号登录态已失效（上游 401），请到「账号」页重新登录"
+                                msg.isNotBlank() -> WbErrors.humanize(msg)
+                                else -> "请求失败（HTTP ${resp.code}）"
+                            },
+                            code,
                         )
                     }
                 }

@@ -58,15 +58,28 @@ interface WbRepository {
     suspend fun config(): ConfigEnvelope
     suspend fun saveConfig(patch: JsonObject): ConfigSaveResult
 
-    suspend fun loginStart(realm: String): LoginStart
+    suspend fun loginStart(realm: String, pool: String = ""): LoginStart
     suspend fun loginPoll(state: String): LoginPoll
+
+    /** 原账号重新登录（`POST accounts/{uid}/relogin`）；旧网关 404 时回落 `login/start`。 */
+    suspend fun reloginStart(uid: String, realm: String = "cn"): LoginStart
+
+    /** 单账号测活（`POST accounts/{uid}/liveness`）。 */
+    suspend fun accountLiveness(uid: String, model: String = ""): AccountLivenessResp
+
+    /**
+     * 触发网关后台一轮只读鉴权/余额巡检（`POST auth_check`）。
+     * 立即返回是否启动成功；旧网关无此路由时返回 false 而不抛错。
+     */
+    suspend fun triggerAuthCheck(): Boolean
 
     /**
      * 上传 cockpit tools 导出的账号数组 JSON，批量导入账号池。
      *
      * 与服务端 `POST /panel/api/import/cockpit` 一致：返回总数/成功/跳过数与逐条错误。
+     * [proxyPool]：空 = 默认池，`"-"` = 不绑代理，其余为代理池 ID。
      */
-    suspend fun importCockpit(fileName: String, content: ByteArray): ImportResult
+    suspend fun importCockpit(fileName: String, content: ByteArray, proxyPool: String = ""): ImportResult
 
     /**
      * 导出一个账号的凭证 JSON（与网关 `auths/workbuddy-*.json` 同构，可直接放回 auths/ 目录）。
@@ -87,6 +100,8 @@ interface WbRepository {
 
     suspend fun accountAction(uid: String, action: AccountAction): ActionResult
     suspend fun bulkAction(action: BulkAction): ActionResult
+    /** 多选账号批量操作（`POST accounts/batch`），支持 `liveness` / `revive` / `disable` / `pause` / `resume`。 */
+    suspend fun batchAccountAction(action: String, uids: List<String>): ActionResult
 
     // ── 其他平台账号（Trae / Qoder / 商汤小浣熊 / 蚂蚁数科 MaaS / 豆包）──
 
@@ -121,8 +136,53 @@ interface WbRepository {
     /** 平台账号签到（Trae 国内 / 豆包只读查询）。 */
     suspend fun providerCheckin(id: String): ProviderCheckinResult
 
+    /** 给平台账号绑定/改绑/解绑（proxyId=""）代理（`POST providers/batch` action=proxy）。 */
+    suspend fun providerBindProxy(id: String, proxyId: String): ActionResult
+
     /** 移除平台账号凭证。 */
     suspend fun providerDelete(id: String): ActionResult
+
+    // ── 代理池（`GET/POST /panel/api/proxies*`、`proxy_pools*`）──
+
+    suspend fun proxies(): ProxiesResp
+    suspend fun previewProxies(text: String, scheme: String = "http"): List<ProxyLine>
+    suspend fun importProxies(
+        text: String,
+        scheme: String = "http",
+        poolId: String = "",
+        expiresAtIso: String? = null,
+    ): ProxyImportResp
+
+    /** 导出全部代理（含明文密码，每行 `url 名字`，按池分组注释）。 */
+    suspend fun exportProxies(): String
+    suspend fun updateProxy(
+        id: String,
+        name: String,
+        url: String,
+        poolId: String,
+        expiresAtIso: String? = null,
+        clearExpiry: Boolean = false,
+    ): ActionResult
+
+    suspend fun testProxy(id: String): ActionResult
+    suspend fun testAllProxies(): ActionResult
+    suspend fun switchProxyScheme(ids: List<String>, scheme: String): ActionResult
+    suspend fun deleteProxies(ids: List<String>): ActionResult
+    suspend fun deleteUnavailableProxies(): ActionResult
+    suspend fun saveProxySettings(settings: ProxySettings): ProxySettings
+
+    /** WorkBuddy 账号批量绑定代理：`pool` / `proxy` / `unbind` 三选一。 */
+    suspend fun bindProxies(
+        uids: List<String>,
+        pool: String = "",
+        proxy: String = "",
+        unbind: Boolean = false,
+    ): List<ProxyBindResult>
+
+    suspend fun createProxyPool(input: ProxyPoolInput): String
+    suspend fun updateProxyPool(id: String, input: ProxyPoolInput): ActionResult
+    suspend fun deleteProxyPool(id: String): ActionResult
+    suspend fun rebalanceProxyPool(id: String): ActionResult
 
     /** 释放底层连接。 */
     fun close() {}

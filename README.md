@@ -76,6 +76,18 @@ App 里还带了一个原生助手和一个 DSH 内核控制台，方便直接�
 - **远程模式**：也可以连接已有的 `workbuddy2api` 服务。
 - **按需开启**：无障碍手机操作、Shizuku、虚拟屏、DSH 插件和 Termux 工具链（集中在「设置 → 扩展与工具」二级页面）。
 
+## 赞助信息
+
+<p align="center">
+  <a href="https://www.ipwo.net/?ref=githubagentapk" target="_blank">
+    <img src="assets/sponsor/ipwo-banner.jpg" alt="IPWO 住宅代理" width="100%" />
+  </a>
+</p>
+
+面向 AI 开发者和跨境用户，IPWO 提供动态住宅代理、静态住宅代理及不限量住宅代理，覆盖 195+地区住宅代理资源，支持 HTTP(S) 和 SOCKS5，适用于海外 AI 服务访问、API 连接和多地区网络测试。动态代理支持2GB免费测试，静态代理低至9.9元/月/条。折扣码：0202
+
+<a href="https://www.ipwo.net/?ref=githubagentapk" target="_blank">点我访问官网</a>
+
 ## 快速开始
 
 ### 1. 安装

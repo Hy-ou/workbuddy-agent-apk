@@ -36,4 +36,4 @@
 | [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) | MIT | Agent 内核 |
 | [woaiys3/deepseek-harness-android-app](https://github.com/woaiys3/deepseek-harness-android-app) | MIT | Android 运行时打包思路与兼容补丁 |
 
-> 说明：本仓库不包含上述项目的完整源码副本，仅通过构建脚本生成二进制/资产；网关源码在同级 `workbuddy2api-panel` 仓库（当前同步基线为 yreidev v1.16.2 加本地 fork 1.17.0-beta.1 修改）。分发包含该网关二进制的 APK 时，须遵守 AGPL-3.0-only 源码提供义务及上游 NOTICE 的保留声明、说明文档/界面署名、不得冒充原版等附加条款；对应许可全文与 NOTICE（含 `internal/providers/NOTICE` 的豆包参考致谢）已随仓库保存在 `third_party/workbuddy2api-panel/`。内核树仅应用 Android 兼容补丁（见 `android/dsh/kernel-patches-0.3.0-rc.2`），并替换 `dshhome/cordis.patch.yml`（应用级配置）；各包原始 LICENSE 随内核树保留。
+> 说明：本仓库不包含上述项目的完整源码副本，仅通过构建脚本生成二进制/资产；网关源码在同级 `workbuddy2api-panel` 仓库（当前同步基线为 yreidev v1.16.2 加本地 fork 1.17.0-beta.1 修改；APK 3.19.0 在此基础上新增按号 401 状态同步与鉴权巡检、原账号重登收敛、代理池直连泄露修复，并默认关闭上游公告与更新拉取）。分发包含该网关二进制的 APK 时，须遵守 AGPL-3.0-only 源码提供义务及上游 NOTICE 的保留声明、说明文档/界面署名、不得冒充原版等附加条款；对应许可全文与 NOTICE（含 `internal/providers/NOTICE` 的豆包参考致谢）已随仓库保存在 `third_party/workbuddy2api-panel/`。内核树仅应用 Android 兼容补丁（见 `android/dsh/kernel-patches-0.3.0-rc.2`），并替换 `dshhome/cordis.patch.yml`（应用级配置）；各包原始 LICENSE 随内核树保留。

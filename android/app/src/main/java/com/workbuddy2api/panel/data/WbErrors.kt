@@ -30,7 +30,8 @@ object WbErrors {
 
     /** 其它能确定是「账号凭证失效」的措辞。 */
     private val AUTH_RE = Regex(
-        "refresh session dead|401 Authorization Required|account_auth_invalid",
+        "refresh session dead|401 Authorization Required|account_auth_invalid|" +
+            "offline user session not found|refresh token revoked|session_revoked",
         RegexOption.IGNORE_CASE,
     )
 

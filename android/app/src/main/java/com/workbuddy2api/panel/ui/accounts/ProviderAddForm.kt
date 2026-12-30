@@ -34,6 +34,7 @@ import com.workbuddy2api.panel.data.WbRepository
 import com.workbuddy2api.panel.data.parseProviderImportItems
 import com.workbuddy2api.panel.data.providerSupportsBrowserLogin
 import com.workbuddy2api.panel.data.providerTargetLabel
+import com.workbuddy2api.panel.ui.proxies.ProviderProxySelector
 import com.workbuddy2api.panel.ui.components.FilterChips
 import com.workbuddy2api.panel.ui.components.WbButton
 import com.workbuddy2api.panel.ui.components.WbTextField
@@ -56,13 +57,22 @@ fun ProviderAddForm(
     repo: WbRepository,
     onDismiss: () -> Unit,
     onChanged: () -> Unit,
+    onOpenProxies: () -> Unit = {},
 ) {
+    // 不同产品之间切换时重置已选代理，防止误把为 MaaS 选的代理带到 Trae
+    var proxyId by remember(target) { mutableStateOf("") }
     when (target) {
-        "maas:cn" -> MaaSImportPane(repo, onDismiss, onChanged)
-        "doubao:cn" -> DoubaoImportPane(repo, onDismiss, onChanged)
+        "maas:cn" -> MaaSImportPane(repo, proxyId, { proxyId = it }, onDismiss, onChanged)
+        "doubao:cn" -> DoubaoImportPane(repo, proxyId, { proxyId = it }, onDismiss, onChanged)
         else -> {
             var mode by remember(target) { mutableIntStateOf(0) }
             Column(Modifier.fillMaxWidth()) {
+                ProviderProxySelector(
+                    repo = repo,
+                    proxyId = proxyId,
+                    onProxyChange = { proxyId = it },
+                )
+                Spacer(Modifier.height(10.dp))
                 FilterChips(
                     labels = listOf("浏览器登录", "导入凭证"),
                     selectedIndex = mode,
@@ -70,9 +80,9 @@ fun ProviderAddForm(
                 )
                 Spacer(Modifier.height(14.dp))
                 if (mode == 0 && providerSupportsBrowserLogin(target)) {
-                    ProviderBrowserLoginPane(target, repo, onDismiss, onChanged)
+                    ProviderBrowserLoginPane(target, proxyId, repo, onDismiss, onChanged)
                 } else {
-                    ProviderCredentialImportPane(target, repo, onDismiss, onChanged)
+                    ProviderCredentialImportPane(target, proxyId, repo, onDismiss, onChanged)
                 }
             }
         }
@@ -84,12 +94,18 @@ private data class ImportOutcome(val okCount: Int, val errors: List<String>)
 private suspend fun importProviderItems(
     repo: WbRepository,
     items: List<ProviderImportItem>,
+    fallbackProxyId: String = "",
 ): ImportOutcome {
     var ok = 0
     val errors = mutableListOf<String>()
     for ((index, item) in items.withIndex()) {
         try {
-            repo.providerImport(item.target, item.name, item.credential, item.proxyId)
+            repo.providerImport(
+                item.target,
+                item.name,
+                item.credential,
+                item.proxyId.ifBlank { fallbackProxyId },
+            )
             ok++
         } catch (e: Exception) {
             errors += "第 ${index + 1} 项：${e.message ?: "导入失败"}"
@@ -101,6 +117,8 @@ private suspend fun importProviderItems(
 @Composable
 private fun MaaSImportPane(
     repo: WbRepository,
+    proxyId: String,
+    onProxyChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onChanged: () -> Unit,
 ) {
@@ -146,6 +164,8 @@ private fun MaaSImportPane(
         placeholder = "默认自动命名 MaaS xxxxxx",
         modifier = Modifier.fillMaxWidth(),
     )
+    Spacer(Modifier.height(8.dp))
+    ProviderProxySelector(repo = repo, proxyId = proxyId, onProxyChange = onProxyChange)
     Spacer(Modifier.height(12.dp))
     WbButton(
         text = if (busy) "正在导入…" else "导入 MaaS 账号",
@@ -169,7 +189,7 @@ private fun MaaSImportPane(
                             },
                         )
                     }
-                    val out = importProviderItems(repo, items)
+                    val out = importProviderItems(repo, items, proxyId)
                     if (out.okCount > 0) onChanged()
                     result = buildString {
                         append("成功导入 ${out.okCount} 个 MaaS 账号")
@@ -213,6 +233,8 @@ private fun MaaSImportPane(
 @Composable
 private fun DoubaoImportPane(
     repo: WbRepository,
+    proxyId: String,
+    onProxyChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onChanged: () -> Unit,
 ) {
@@ -248,6 +270,8 @@ private fun DoubaoImportPane(
         placeholder = "例如：豆包主力号",
         modifier = Modifier.fillMaxWidth(),
     )
+    Spacer(Modifier.height(8.dp))
+    ProviderProxySelector(repo = repo, proxyId = proxyId, onProxyChange = onProxyChange)
     Spacer(Modifier.height(12.dp))
     WbButton(
         text = if (busy) "正在导入…" else "导入豆包账号",
@@ -259,7 +283,7 @@ private fun DoubaoImportPane(
             scope.launch {
                 try {
                     val items = parseProviderImportItems("doubao:cn", name.trim(), cookie)
-                    val out = importProviderItems(repo, items)
+                    val out = importProviderItems(repo, items, proxyId)
                     if (out.okCount > 0) onChanged()
                     result = buildString {
                         append("成功导入 ${out.okCount} 个豆包账号")
@@ -297,6 +321,7 @@ private fun DoubaoImportPane(
 @Composable
 private fun ProviderCredentialImportPane(
     target: String,
+    proxyId: String,
     repo: WbRepository,
     onDismiss: () -> Unit,
     onChanged: () -> Unit,
@@ -347,7 +372,7 @@ private fun ProviderCredentialImportPane(
             scope.launch {
                 try {
                     val items = parseProviderImportItems(target, name.trim(), credential)
-                    val out = importProviderItems(repo, items)
+                    val out = importProviderItems(repo, items, proxyId)
                     if (out.okCount > 0) onChanged()
                     result = buildString {
                         append("成功导入 ${out.okCount} 个通道")
@@ -380,6 +405,7 @@ private fun ProviderCredentialImportPane(
 @Composable
 private fun ProviderBrowserLoginPane(
     target: String,
+    proxyId: String,
     repo: WbRepository,
     onDismiss: () -> Unit,
     onChanged: () -> Unit,
@@ -452,6 +478,7 @@ private fun ProviderBrowserLoginPane(
                     target = target,
                     mode = if (target.startsWith("raccoon:")) "loopback" else "",
                     deviceId = if (target.startsWith("trae")) deviceId.trim() else "",
+                    proxyId = proxyId,
                 )
                 login = res
                 if (res.url.isNotBlank()) openBrowser(res.url)

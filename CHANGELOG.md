@@ -5,6 +5,38 @@
 
 ---
 
+## 3.19.0 — 2026-12-30
+
+### 上游 401 即时识别与重新登录引导
+
+- 网关把对话、搜索、模型目录、余额/签到、网页会话任务（`doWebJSON`）与小程序任务中**刷新令牌被拒、12153、刷新后仍 401、无 RT** 等不可自愈 401 立即落池为 `auth_invalid=true` 并进入 `cool_kind=auth` 冷却退出选号（不再混在「可用」里继续派单）；同时修复 `refreshTokenOnce` 将 refresh 端点非 12153 HTTP 401 归为 `ErrSessionDead`、`doWebJSON` 401 时不调 `RefreshAfter401` 的根因。
+- 新增启动 3 秒首轮只读鉴权体检与手动接口 `POST /panel/api/auth_check`；原账号重登 `accounts/{uid}/relogin` 成功后自动清 `auth_invalid` / `auth_error` / 12153 计数与 auth 冷却并沿用原代理绑定。
+- 原生账号卡片/详情/筛选新增「需重新登录」状态与一键重登弹层（保留 UID 与代理绑定），总览顶部鉴权告警卡、「账号」Tab 未读数角标、任务页重登直达；App 启动与回前台自动触发鉴权巡检并推送列表刷新。
+- 助手客户端区分网关 `invalid_api_key` 与上游账号 401（`account_auth_invalid` / 12153）：401 不再静默重试放大请求，给出「去重新登录」直达按钮。
+
+### 原生代理池与按号指定出口 IP
+
+- 新增原生「代理池」二级页（账号页右上角入口 + 设置入口）：池增删改、默认池设置、批量预览导入 HTTP / SOCKS5 / SOCKS5H 代理、出口 IP 探测与延迟展示、单测/全测、批量切 `socks5`/`socks5h`、导出与清理不可用代理、池设置（只许走号的代理等）。
+- 账号详情与列表多选支持「绑到池 / 指定单个代理 / 解绑」，卡片展示当前代理与出口 IP；WorkBuddy 登录、JSON 导入与其它平台账号添加/详情均可选代理或代理池。
+- 修复上游网关 `proxyTransport` 对 localhost / `NO_PROXY` 目标绕过账号已绑代理直连本机的直连泄露问题：号级显式代理一律经代理隧道发出，不回落直连。
+
+### 关闭上游公告与更新拉取
+
+- 内置网关 `panel.announcements`、`panel.update_check` 默认 `false`；新配置显式写入，老本地配置启动自动迁移为 `false`。
+- 内嵌 Web 管理面板停止后台轮询公告与自动弹「本次更新 / 官方公告」弹窗；原生 App 不弹出任何上游公告。
+
+### 验证与产物
+
+- Android JVM 单测 **19 个测试类 / 133 项全绿**；`lintRelease` **0 error**；Web `tsc` / `eslint` / `vitest`（274 项）全过。
+- Go 网关 `pool`、`server`、`scheduler` 整包测试通过，鉴权与配置定向测试通过；NDK 27.3 + Go 1.26 交叉编译双 ABI `libwb2api.so` 并打包。
+- 真机（Android 16 / arm64）完成：模拟上游 401 自动标红重登、原账号重登 OAuth 流程、原生建池导入代理与代理出口隧道实测（详见 `release/RELEASE_NOTES-3.19.0.md`）。
+- 产物：`release/Workbuddy-Agent-3.19.0.apk` 117.9 MiB（123,665,276 字节）
+  `FF16DBF5DFABE6D6D4A1E11A613B26052951A87681137221C0D87C7B6C455129`；
+  `release/Workbuddy-Agent-3.19.0-debug.apk` 131.2 MiB（137,556,373 字节）
+  `AC1F14AAE810E13D94F271FFC49BA6F0172F889F9CA197BBBA2F42E875AA6861`。
+
+---
+
 ## 3.18.0 — 2026-12-29
 
 ### 原生端直接添加其他平台账号与渠道

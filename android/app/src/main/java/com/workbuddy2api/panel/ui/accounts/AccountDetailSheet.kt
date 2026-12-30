@@ -35,11 +35,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.workbuddy2api.panel.data.Account
 import com.workbuddy2api.panel.data.AccountAction
+import com.workbuddy2api.panel.data.AccountAuth
 import com.workbuddy2api.panel.data.ActionResult
 import com.workbuddy2api.panel.data.BulkAction
 import com.workbuddy2api.panel.data.ExportResult
+import com.workbuddy2api.panel.data.ProxyAccountInfo
 import com.workbuddy2api.panel.data.WbHttpException
 import com.workbuddy2api.panel.data.WbRepository
+import com.workbuddy2api.panel.data.proxyAccountSummary
 import com.workbuddy2api.panel.ui.components.ConfirmDialog
 import com.workbuddy2api.panel.ui.components.InfoRow
 import com.workbuddy2api.panel.ui.components.LocalSnackbar
@@ -51,6 +54,10 @@ import com.workbuddy2api.panel.ui.components.StatTileData
 import com.workbuddy2api.panel.ui.components.StatusChip
 import com.workbuddy2api.panel.ui.components.Tone
 import com.workbuddy2api.panel.ui.components.WbButton
+import com.workbuddy2api.panel.ui.components.WbCard
+import com.workbuddy2api.panel.ui.proxies.BindProxySheet
+import com.workbuddy2api.panel.ui.proxies.rememberProxiesLoader
+import com.workbuddy2api.panel.ui.state.Loadable
 import com.workbuddy2api.panel.ui.theme.LocalWbColors
 import com.workbuddy2api.panel.util.agoText
 import com.workbuddy2api.panel.util.compactNum
@@ -72,9 +79,7 @@ private data class AcctActionItem(
 )
 
 /**
- * 账号详情底部弹层：关键指标 + 状态明细 + 模型成本 / Token 用量 + 运维动作。
- *
- * 动作执行期间禁用全部按钮并在按钮区显示进度；移除需要二次确认，成功后关闭弹层。
+ * 账号详情底部弹层：关键指标 + 登录鉴权状态（401 醒目提示与重新登录入口）+ 代理出口 + 状态明细 + 运维动作。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,9 +96,18 @@ fun AccountDetailSheet(
 
     var running by remember { mutableStateOf<AccountAction?>(null) }
     var confirmRemove by remember { mutableStateOf(false) }
+    var showRelogin by remember { mutableStateOf(false) }
+    var showBindProxy by remember { mutableStateOf(false) }
+    var livenessBusy by remember { mutableStateOf(false) }
 
-    // 单账号凭证导出（与 Web 面板每行右侧的「导出」一致）。内容含明文 token，
-    // 只写进用户通过系统文件选择器指定的位置。
+    val needRelogin = AccountAuth.needsRelogin(account)
+    val authSuspect = AccountAuth.isAuthSuspect(account)
+
+    // 当前账号的代理信息（overview 轮询刷新时自动带上）
+    val proxyLoader = rememberProxiesLoader(repo, account.uid)
+    val proxyData = (proxyLoader.state as? Loadable.Ready)?.data
+    val proxyInfo: ProxyAccountInfo? = proxyData?.accounts?.get(account.uid)
+
     val context = LocalContext.current
     var exporting by remember { mutableStateOf(false) }
     var pendingExport by remember { mutableStateOf<ExportResult?>(null) }
@@ -114,7 +128,6 @@ fun AccountDetailSheet(
         }
     }
 
-    /** 执行单个账号动作；成功后提示并刷新列表，移除则关闭弹层。 */
     fun run(action: AccountAction) {
         if (running != null) return
         running = action
@@ -132,6 +145,30 @@ fun AccountDetailSheet(
         }
     }
 
+    fun runLiveness() {
+        if (livenessBusy) return
+        livenessBusy = true
+        scope.launch {
+            try {
+                val r = repo.accountLiveness(account.uid)
+                val res = r.result
+                snackbar.showSnackbar(
+                    when {
+                        res == null -> r.reply.ifBlank { "测活已执行" }
+                        res.ok -> "测活通过（${res.model}）" + if (res.error.isBlank()) "" else ""
+                        res.status == 401 || AccountAuth.isAuthErrorText(res.error) -> "测活失败：上游 401 登录态失效，请点「重新登录」"
+                        else -> "测活失败（HTTP ${res.status}）：${res.error.take(100)}"
+                    },
+                )
+                onChanged()
+            } catch (e: Exception) {
+                snackbar.showSnackbar("测活失败：${acctErrorMessage(e)}")
+            } finally {
+                livenessBusy = false
+            }
+        }
+    }
+
     val state = acctState(account)
     val actions = buildList {
         if (!account.enterprise) {
@@ -143,12 +180,7 @@ fun AccountDetailSheet(
                 ),
             )
         }
-        add(
-            AcctActionItem(
-                label = if (account.enterprise) "刷新额度" else "刷新余额",
-                action = AccountAction.BALANCE,
-            ),
-        )
+        add(AcctActionItem(label = if (account.enterprise) "刷新额度" else "刷新余额", action = AccountAction.BALANCE))
         if (account.paused) {
             add(AcctActionItem("恢复选号", AccountAction.RESUME))
         } else {
@@ -158,16 +190,16 @@ fun AccountDetailSheet(
             add(AcctActionItem("禁用", AccountAction.DISABLE, tone = Tone.Bad))
         }
         if (account.cooling || account.disabled || account.paused) {
-            add(AcctActionItem("解冻", AccountAction.REVIVE, primary = true))
+            // 登录态失效时「解冻」不是主恢复方式：重新登录才是真正的解法。
+            add(
+                AcctActionItem(
+                    label = if (needRelogin) "仅解冻（不换凭证）" else "解冻",
+                    action = AccountAction.REVIVE,
+                    primary = !needRelogin,
+                ),
+            )
         }
-        add(
-            AcctActionItem(
-                label = "移除",
-                action = AccountAction.REMOVE,
-                tone = Tone.Bad,
-                destructive = true,
-            ),
-        )
+        add(AcctActionItem(label = "移除", action = AccountAction.REMOVE, tone = Tone.Bad, destructive = true))
     }
 
     ModalBottomSheet(
@@ -199,85 +231,132 @@ fun AccountDetailSheet(
                     EnterpriseChip()
                 }
                 Spacer(Modifier.width(8.dp))
-                StatusChip(text = acctStatusLabel(state), tone = acctStatusTone(state))
+                StatusChip(
+                    text = if (needRelogin) AccountAuth.RELOGIN_LABEL else acctStatusLabel(state),
+                    tone = if (needRelogin) Tone.Bad else acctStatusTone(state),
+                )
             }
             Spacer(Modifier.height(4.dp))
             Mono(account.uid, size = 12.sp, color = colors.ink3)
+
+            // 登录态失效提示 + 主按钮「重新登录」
+            if (needRelogin || authSuspect) {
+                Spacer(Modifier.height(12.dp))
+                WbCard {
+                    Text(
+                        if (needRelogin) "该账号需要重新登录鉴权" else "该账号出现鉴权异常",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (needRelogin) colors.bad else colors.warn,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        AccountAuth.shortReason(account) +
+                            (if (account.sessionDeadFails > 0) "（12153 连续 ${account.sessionDeadFails} 次）" else ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.ink2,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "点下方「重新登录」在原账号上换发新令牌；仅点「解冻」不会更新失效的 refreshToken。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.ink3,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    WbButton(
+                        text = "重新登录（推荐）",
+                        onClick = { showRelogin = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        primary = true,
+                        tone = Tone.Bad,
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(10.dp))
+                WbButton(
+                    text = "重新登录此账号（换发令牌）",
+                    onClick = { showRelogin = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
             Spacer(Modifier.height(16.dp))
             StatGrid(
                 items = listOf(
                     StatTileData("余额", creditsText(account.credits), tone = Tone.Ok),
-                    StatTileData(
-                        label = "总额度",
-                        value = if (account.creditsTotal < 0) "不限" else creditsText(account.creditsTotal),
-                    ),
-                    StatTileData(
-                        label = "临期积分",
-                        value = creditsText(account.creditsExpiring),
-                        tone = if (account.creditsExpiring > 0) Tone.Warn else Tone.Neutral,
-                    ),
+                    StatTileData("总额度", if (account.creditsTotal < 0) "不限" else creditsText(account.creditsTotal)),
+                    StatTileData("临期积分", creditsText(account.creditsExpiring), tone = if (account.creditsExpiring > 0) Tone.Warn else Tone.Neutral),
                     StatTileData("成功次数", compactNum(account.successCount)),
-                    StatTileData(
-                        label = "连续失败",
-                        value = compactNum(account.consecutiveFails.toLong()),
-                        tone = if (account.consecutiveFails > 0) Tone.Bad else Tone.Neutral,
-                    ),
-                    StatTileData(
-                        label = "在途",
-                        value = compactNum(account.inFlight.toLong()),
-                        tone = if (account.inFlight > 0) Tone.Accent else Tone.Neutral,
-                    ),
-                    StatTileData(
-                        label = "熔断次数",
-                        value = compactNum(account.breakerFails.toLong()),
-                        tone = if (account.breakerFails > 0) Tone.Bad else Tone.Neutral,
-                    ),
+                    StatTileData("连续失败", compactNum(account.consecutiveFails.toLong()), tone = if (account.consecutiveFails > 0) Tone.Bad else Tone.Neutral),
+                    StatTileData("在途", compactNum(account.inFlight.toLong()), tone = if (account.inFlight > 0) Tone.Accent else Tone.Neutral),
+                    StatTileData("12153 连败", compactNum(account.sessionDeadFails.toLong()), tone = if (account.sessionDeadFails > 0) Tone.Warn else Tone.Neutral),
+                    StatTileData("代理状态", if (proxyInfo?.proxy.isNullOrBlank()) "默认线路" else "已绑定", tone = if (proxyInfo?.proxy.isNullOrBlank()) Tone.Neutral else Tone.Accent),
                 ),
                 columns = 2,
             )
 
+            SectionHeader("代理与出口 IP")
+            WbCard {
+                val px = proxyInfo
+                val proxyFailed = (proxyLoader.state as? Loadable.Failed)?.message
+                when {
+                    proxyFailed != null -> Text(
+                        if (proxyFailed.contains("501") || proxyFailed.contains("404")) "当前服务端未启用代理池接口（需新版内置网关）" else "代理信息读取失败：$proxyFailed",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.ink3,
+                    )
+                    px == null -> Text("读取代理信息…", style = MaterialTheme.typography.bodySmall, color = colors.ink3)
+                    px.proxy.isBlank() && !px.waiting && px.blocked.isBlank() -> Text(
+                        "未绑定代理（走默认线路 / 环境变量代理）",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.ink2,
+                    )
+                    else -> {
+                        if (px.blocked.isNotBlank()) {
+                            Text("当前被代理拦截：${px.blocked}", style = MaterialTheme.typography.bodySmall, color = colors.warn)
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        InfoRow("代理", (px.proxyName.ifBlank { "已指定" }) + (if (px.manual) "（单独指定）" else "（池分配）"))
+                        InfoRow("代理池", px.poolName.ifBlank { "—" })
+                        InfoRow("出口 IP", if (px.exitIp.isNotBlank()) px.exitIp + (if (px.exitGeo.isNotBlank()) "（${px.exitGeo}）" else "") else "尚未查到")
+                        if (px.waiting && px.proxy.isBlank()) {
+                            Text("正在等代理：池内没有可用空位，账号暂停出站。", style = MaterialTheme.typography.bodySmall, color = colors.warn)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WbButton("绑定 / 修改代理", onClick = { showBindProxy = true }, modifier = Modifier.weight(1.3f), primary = true)
+                    WbButton(
+                        text = "测活",
+                        onClick = { runLiveness() },
+                        modifier = Modifier.weight(1f),
+                        enabled = !livenessBusy,
+                    )
+                }
+            }
+
             SectionHeader("状态")
             InfoRow("最近成功", agoText(account.lastSuccess))
             InfoRow("最近错误", account.lastErr.ifBlank { "—" })
-            InfoRow("冷却原因", account.reason.ifBlank { "—" })
-            InfoRow(
-                label = "冷却剩余",
-                value = if (account.cooling) remainText(account.coolRemainingSec) else "—",
-            )
-            InfoRow(
-                label = "熔断剩余",
-                value = acctBreakerRemaining(account).let { if (it > 0) remainText(it) else "—" },
-            )
+            InfoRow(if (needRelogin) "登录失效原因" else "当前原因", AccountAuth.shortReason(account).takeIf { needRelogin || authSuspect } ?: account.reason.ifBlank { "—" })
+            InfoRow("冷却剩余", if (account.cooling) remainText(account.coolRemainingSec) else "—")
+            InfoRow("熔断剩余", acctBreakerRemaining(account).let { if (it > 0) remainText(it) else "—" })
             InfoRow("临期最早到期", agoText(account.creditsEarliestExpiry))
+            account.lastLiveness?.let { lv ->
+                InfoRow("上次测活", "${if (lv.ok) "通过" else "失败"} · ${agoText(lv.at.orEmpty())}" + (if (!lv.ok) " · HTTP ${lv.status}" else ""))
+            }
 
             if (account.modelCosts.isNotEmpty()) {
                 SectionHeader("模型成本")
                 account.modelCosts.forEach { cost ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Mono(
-                            text = cost.model.ifBlank { "—" },
-                            modifier = Modifier.weight(1f),
-                            size = 12.sp,
-                            color = colors.ink2,
-                        )
-                        Text(
-                            text = "¥${acctCostText(cost.costPer1k)}/1k",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = colors.ink,
-                        )
+                        Mono(text = cost.model.ifBlank { "—" }, modifier = Modifier.weight(1f), size = 12.sp, color = colors.ink2)
+                        Text("¥${acctCostText(cost.costPer1k)}/1k", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = colors.ink)
                         Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = "${cost.samples} 次",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.ink3,
-                        )
+                        Text("${cost.samples} 次", style = MaterialTheme.typography.bodySmall, color = colors.ink3)
                     }
                 }
             }
@@ -295,47 +374,25 @@ fun AccountDetailSheet(
             }
 
             SectionHeader("操作")
-            Text(
-                text = "提示：任务中心在底部「任务」页。",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.ink3,
-            )
+            Text(text = "提示：任务中心在底部「任务」页。", style = MaterialTheme.typography.bodySmall, color = colors.ink3)
             Spacer(Modifier.height(10.dp))
 
             running?.let { current ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = colors.accent,
-                    )
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.accent)
                     Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "正在执行「${current.label}」…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.ink2,
-                    )
+                    Text("正在执行「${current.label}」…", style = MaterialTheme.typography.bodySmall, color = colors.ink2)
                 }
                 Spacer(Modifier.height(10.dp))
             }
 
             actions.chunked(2).forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowItems.forEach { item ->
                         WbButton(
                             text = item.label,
                             onClick = {
-                                if (item.destructive) {
-                                    confirmRemove = true
-                                } else {
-                                    run(item.action)
-                                }
+                                if (item.destructive) confirmRemove = true else run(item.action)
                             },
                             modifier = Modifier.weight(1f),
                             enabled = running == null && item.enabled,
@@ -343,14 +400,11 @@ fun AccountDetailSheet(
                             tone = item.tone,
                         )
                     }
-                    if (rowItems.size == 1) {
-                        Spacer(Modifier.weight(1f))
-                    }
+                    if (rowItems.size == 1) Spacer(Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(8.dp))
             }
 
-            // 凭证导出单独一行：它不是 AccountAction（不改服务端账号状态，只读一份凭证快照）。
             WbButton(
                 text = if (exporting) "正在导出…" else "导出凭证（含 token）",
                 onClick = {
@@ -372,6 +426,32 @@ fun AccountDetailSheet(
                 enabled = running == null && !exporting,
             )
         }
+    }
+
+    if (showRelogin) {
+        ReloginAccountSheet(
+            repo = repo,
+            account = account,
+            onDismiss = { showRelogin = false },
+            onChanged = onChanged,
+        )
+    }
+
+    if (showBindProxy) {
+        val currentPool = proxyInfo?.pool.orEmpty()
+        val currentProxy = proxyInfo?.takeIf { it.manual }?.proxy.orEmpty()
+        BindProxySheet(
+            repo = repo,
+            uids = listOf(account.uid),
+            initialPoolId = currentPool,
+            initialProxyId = currentProxy,
+            accountNames = mapOf(account.uid to account.nickname.ifBlank { account.uid.take(8) }),
+            onDismiss = { showBindProxy = false },
+            onChanged = {
+                proxyLoader.refresh(quiet = true)
+                onChanged()
+            },
+        )
     }
 
     if (confirmRemove) {
@@ -397,25 +477,21 @@ private fun acctCostText(value: Double): String {
 
 /** 账号动作结果 -> 提示文案。 */
 internal fun acctActionResultMessage(result: ActionResult, action: AccountAction): String {
-    if (!result.ok) {
-        return result.message.ifBlank {
+    val raw = when {
+        action == AccountAction.CHECKIN && result.checkinMessage.isNotBlank() && result.ok -> result.checkinMessage
+        action == AccountAction.BALANCE && result.balanceError.isNotBlank() -> "余额刷新失败：${result.balanceError}"
+        result.ok -> result.message.ifBlank { "${action.label}成功" }
+        else -> result.message.ifBlank {
             result.balanceError.ifBlank {
                 result.checkinMessage.ifBlank { result.error.ifBlank { "${action.label}失败" } }
             }
         }
     }
-    if (action == AccountAction.CHECKIN && result.checkinMessage.isNotBlank()) {
-        return result.checkinMessage
-    }
-    if (action == AccountAction.BALANCE && result.balanceError.isNotBlank()) {
-        return "余额刷新失败：${result.balanceError}"
-    }
-    return result.message.ifBlank { "${action.label}成功" }
+    return com.workbuddy2api.panel.data.WbErrors.humanize(raw)
 }
 
 /** 批量动作结果 -> 提示文案；异步批量任务统一提示「已开始」。 */
 internal fun acctBulkMessage(result: ActionResult, action: BulkAction): String {
-    // 异步任务以 started 为成功标志，避免服务端只返回裸对象时误报失败。
     val succeeded = result.ok || (action.async && result.started)
     if (!succeeded) {
         return result.error.ifBlank {
@@ -425,7 +501,11 @@ internal fun acctBulkMessage(result: ActionResult, action: BulkAction): String {
         }
     }
     if (action.async) {
-        return "已开始，稍后查看日志"
+        return if (action == BulkAction.LIVENESS_ALL) {
+            if (result.total > 0) "已开始测活 ${result.total} 个账号，请稍后在卡片查看结果" else "已开始测活，结果稍后更新在各卡片"
+        } else {
+            "已开始，稍后查看日志"
+        }
     }
     return result.message.ifBlank { "已刷新全部账号额度" }
 }

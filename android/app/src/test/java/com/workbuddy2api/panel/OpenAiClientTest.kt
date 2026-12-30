@@ -75,6 +75,37 @@ class OpenAiClientTest {
             fail("expected WbHttpException")
         } catch (e: WbHttpException) {
             assertEquals(401, e.status)
+            assertTrue(e.message.contains("API Key") || e.message.contains("登录态"))
+        }
+    }
+
+    @Test fun upstreamAccount401In503IsNotReportedAsLocalApiKeyError() = runBlocking {
+        // 上游账号 401（非 12153）进入止损或末端错误时，客户端应看到「重新登录」而不是「API Key 无效」。
+        server.enqueue(
+            MockResponse().setResponseCode(503).setHeader("Content-Type", "application/json").setBody(
+                """{"error":{"message":"list tasks: upstream client (http 401): 401 Authorization Required","type":"server_error","code":"account_auth_invalid"}}""",
+            ),
+        )
+        try {
+            client().chatStream("m", listOf(ChatMessage(role = "user", content = "hi")), "").toList()
+            fail("expected WbHttpException")
+        } catch (e: WbHttpException) {
+            assertTrue("message=${e.message}", e.message.contains("重新登录"))
+            assertEquals("account_auth_invalid", e.code)
+        }
+    }
+
+    @Test fun realInvalidApiKeyStillPromptsForGatewayApiKey() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(401).setHeader("Content-Type", "application/json")
+                .setBody("""{"error":{"message":"missing or invalid API key","code":"invalid_api_key"}}"""),
+        )
+        try {
+            client().models()
+            fail("expected WbHttpException")
+        } catch (e: WbHttpException) {
+            assertEquals(401, e.status)
+            assertEquals("invalid_api_key", e.code)
             assertTrue(e.message.contains("API Key"))
         }
     }

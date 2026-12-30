@@ -52,7 +52,7 @@ private val REFRESH_LABELS = listOf("3s", "5s", "10s", "30s")
 private val REFRESH_SECONDS = listOf(3, 5, 10, 30)
 
 /** 应用自身版本号（与 build.gradle.kts 的 versionName 保持一致）。 */
-private const val APP_VERSION = "3.18.0"
+private const val APP_VERSION = "3.19.0"
 
 /**
  * 设置页：连接信息 / 外观 / 刷新间隔 / 运行环境 / 二级功能入口 / 关于。
@@ -72,6 +72,7 @@ fun SettingsScreen(
     onOpenVouchers: () -> Unit,
     onOpenVirtualScreen: () -> Unit,
     onOpenExtensions: () -> Unit,
+    onOpenProxies: () -> Unit = {},
     onDisconnect: () -> Unit,
     onThemeChange: (String) -> Unit,
     onIconStyleChange: (String) -> Unit,
@@ -205,6 +206,15 @@ fun SettingsScreen(
             )
 
             Spacer(Modifier.height(WbDimens.gap))
+            // ── 代理池 ────────────────────────────────────────────────
+            SectionHeader(title = "代理池", subtitle = "给不同账号指定独立代理 IP，降低同 IP 风控关联")
+            NavCard(
+                title = "代理池与 IP 分配",
+                subtitle = "导入 HTTP / SOCKS5 代理、建池分配、按账号绑定出口 IP、出口连通检测",
+                onClick = onOpenProxies,
+            )
+
+            Spacer(Modifier.height(WbDimens.gap))
             // ── 虚拟屏 ──────────────────────────────────────────────
             SectionHeader(title = "虚拟屏", subtitle = "Agent 在后台显示里操作 App，不影响你真机使用")
             NavCard(
@@ -263,12 +273,12 @@ fun SettingsScreen(
                     mono = true,
                 )
                 InfoRow(label = "数据来源", value = if (repo.isDemo) "本地演示数据" else "自建服务器", mono = false)
-                InfoRow(label = "内置网关", value = "workbuddy2api-panel 1.17.0-beta.1", mono = false)
+                InfoRow(label = "内置网关", value = "workbuddy2api-panel 1.17.0-beta.1（含本地修改）", mono = false)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = "Workbuddy Agent 是面向手机的原生客户端与本地网关集成，并非上游官方发布。" +
                         "内置网关基于 yreidev/workbuddy2api-panel v1.16.2（AGPL-3.0-only），并包含本项目 fork 的本地修改" +
-                        "（1.17.0-beta.1：蚂蚁数科 MaaS、豆包接入等；豆包协议参考 XDTrees/dsh-xdpool，MIT）：" +
+                        "（1.17.0-beta.1：蚂蚁数科 MaaS、豆包接入等；3.19.0 增补按号 401 状态同步、原账号重登收敛、代理池原生管理，默认关闭上游公告拉取；豆包协议参考 XDTrees/dsh-xdpool，MIT）：" +
                         "https://github.com/yreidev/workbuddy2api-panel 。数据只通过本机或你自建服务器的接口获取。",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.ink3,

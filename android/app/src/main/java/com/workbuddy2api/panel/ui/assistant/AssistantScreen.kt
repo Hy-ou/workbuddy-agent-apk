@@ -116,6 +116,7 @@ fun AssistantScreen(
     var streaming by remember { mutableStateOf(false) }
     var requestJob by remember { mutableStateOf<Job?>(null) }
     var toolMode by rememberSaveable { mutableStateOf(false) }
+    var authFailedBanner by remember { mutableStateOf<String?>(null) }
 
     // ── 弹层 ────────────────────────────────────────────────────────────
     var showSessions by rememberSaveable { mutableStateOf(false) }
@@ -309,6 +310,9 @@ fun AssistantScreen(
                 throw e
             } catch (e: Exception) {
                 val note = e.message?.trim().takeUnless { it.isNullOrBlank() } ?: "网络请求失败"
+                if (isAuthFailure(e)) {
+                    authFailedBanner = note
+                }
                 val last = messages.lastOrNull()
                 val failed = if (last?.content.isNullOrBlank()) {
                     "请求失败：$note"
@@ -395,6 +399,37 @@ fun AssistantScreen(
             onRestartGateway = onRestartGateway,
             onOpenGatewayLogs = onOpenGatewayLogs,
         )
+        authFailedBanner?.let { msg ->
+            WbCard(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    "部分账号登录态已失效（上游 401），请重新登录后再试",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.bad,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(msg.take(120), style = MaterialTheme.typography.bodySmall, color = c.ink3, maxLines = 2)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.workbuddy2api.panel.ui.components.WbButton(
+                        text = "去重新登录",
+                        onClick = {
+                            authFailedBanner = null
+                            onOpenAccounts()
+                        },
+                        modifier = Modifier.weight(1f),
+                        primary = true,
+                        tone = com.workbuddy2api.panel.ui.components.Tone.Bad,
+                    )
+                    com.workbuddy2api.panel.ui.components.WbButton(
+                        text = "关闭提示",
+                        onClick = { authFailedBanner = null },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
 
         Box(modifier = Modifier.weight(1f)) {
             LazyColumn(
@@ -425,7 +460,7 @@ fun AssistantScreen(
                     }
                 } else {
                     items(count = messages.size) { index ->
-                        ChatBubble(messages[index])
+                        ChatBubble(messages[index], onGoRelogin = onOpenAccounts)
                     }
                 }
             }

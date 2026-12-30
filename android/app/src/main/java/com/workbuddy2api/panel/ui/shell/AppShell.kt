@@ -19,6 +19,9 @@ import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -48,6 +52,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.workbuddy2api.panel.data.AppViewModel
+import com.workbuddy2api.panel.data.AccountAuth
 import com.workbuddy2api.panel.data.Session
 import com.workbuddy2api.panel.data.WbRepository
 import com.workbuddy2api.panel.ui.accounts.AccountsScreen
@@ -58,6 +63,7 @@ import com.workbuddy2api.panel.ui.components.LocalSnackbar
 import com.workbuddy2api.panel.ui.components.WbButton
 import com.workbuddy2api.panel.ui.logs.LogsScreen
 import com.workbuddy2api.panel.ui.overview.OverviewScreen
+import com.workbuddy2api.panel.ui.proxies.ProxiesScreen
 import com.workbuddy2api.panel.ui.settings.ConfigScreen
 import com.workbuddy2api.panel.ui.settings.ExtensionsScreen
 import com.workbuddy2api.panel.ui.settings.PackagesScreen
@@ -68,6 +74,15 @@ import com.workbuddy2api.panel.ui.settings.VouchersScreen
 import com.workbuddy2api.panel.ui.tasks.TasksScreen
 import com.workbuddy2api.panel.ui.theme.LocalWbColors
 import com.workbuddy2api.panel.ui.vdisplay.VirtualScreenScreen
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 
 private data class TabItem(val label: String, val icon: ImageVector)
 
@@ -81,7 +96,7 @@ private val tabs = listOf(
 )
 
 /** 二级页面路由（设置里的功能页）。 */
-private enum class Route { Main, Config, Usage, Packages, Probes, Vouchers, VirtualScreen, Extensions }
+private enum class Route { Main, Config, Usage, Packages, Probes, Vouchers, VirtualScreen, Extensions, Proxies }
 
 /**
  * App 主壳：底部 6 Tab（总览 / 账号 / 助手 / 任务 / 日志 / 设置）+ 二级页面。
@@ -106,6 +121,11 @@ fun AppShell(vm: AppViewModel, session: Session, repo: WbRepository, initialTab:
     }
     var route by rememberSaveable { mutableStateOf(Route.Main) }
     var showGatewayLogs by remember { mutableStateOf(false) }
+
+    // 订阅总览鉴权失效账号数与代理拦截数，用于「账号」Tab 角标提醒（后台轮询，界面不可见时暂停）。
+    val authRefreshTick by vm.authRefreshTick.collectAsStateWithLifecycle()
+    val authBadCount by produceAuthBadCount(repo, authRefreshTick)
+    var pendingReloginUid by remember { mutableStateOf<String?>(null) }
 
     // DSH 页提供两种布局：
     //   1) 标准布局：和以前一样，保留 DSH 顶栏、App 底部导航与系统状态栏；
@@ -148,7 +168,21 @@ fun AppShell(vm: AppViewModel, session: Session, repo: WbRepository, initialTab:
                         NavigationBarItem(
                             selected = tab == index,
                             onClick = { tab = index },
-                            icon = { Icon(item.icon, contentDescription = item.label) },
+                            icon = {
+                                if (index == 1 && authBadCount > 0) {
+                                    BadgedBox(
+                                        badge = {
+                                            Badge(containerColor = wb.bad, contentColor = MaterialTheme.colorScheme.onPrimary) {
+                                                Text(if (authBadCount > 99) "99+" else authBadCount.toString(), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        },
+                                    ) {
+                                        Icon(item.icon, contentDescription = item.label)
+                                    }
+                                } else {
+                                    Icon(item.icon, contentDescription = item.label)
+                                }
+                            },
                             label = { Text(item.label, style = MaterialTheme.typography.labelSmall) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = wb.accent,
@@ -192,8 +226,16 @@ fun AppShell(vm: AppViewModel, session: Session, repo: WbRepository, initialTab:
                             repo = repo,
                             onGoAccounts = { tab = 1 },
                             onGoLogs = { tab = 4 },
+                            onGoProxies = { route = Route.Proxies },
+                            authRefreshTick = authRefreshTick,
                         )
-                        1 -> AccountsScreen(repo)
+                        1 -> AccountsScreen(
+                            repo = repo,
+                            authRefreshTick = authRefreshTick,
+                            onOpenProxies = { route = Route.Proxies },
+                            requestedReloginUid = pendingReloginUid,
+                            onReloginRequestConsumed = { pendingReloginUid = null },
+                        )
                         2 -> {
                             // 引擎切换放在「设置 → 助手引擎」；intent extra mode 仅用于调试直达。
                             if (engine == "dsh") {
@@ -213,7 +255,13 @@ fun AppShell(vm: AppViewModel, session: Session, repo: WbRepository, initialTab:
                                 )
                             }
                         }
-                        3 -> TasksScreen(repo)
+                        3 -> TasksScreen(
+                            repo = repo,
+                            onOpenAccountRelogin = { uid ->
+                                pendingReloginUid = uid
+                                tab = 1
+                            },
+                        )
                         4 -> LogsScreen(repo)
                         else -> SettingsScreen(
                             repo = repo,
@@ -225,6 +273,7 @@ fun AppShell(vm: AppViewModel, session: Session, repo: WbRepository, initialTab:
                             onOpenVouchers = { route = Route.Vouchers },
                             onOpenVirtualScreen = { route = Route.VirtualScreen },
                             onOpenExtensions = { route = Route.Extensions },
+                            onOpenProxies = { route = Route.Proxies },
                             onDisconnect = { vm.disconnect() },
                             onThemeChange = { vm.setTheme(it) },
                             onIconStyleChange = { vm.setIconStyle(it) },
@@ -239,6 +288,7 @@ fun AppShell(vm: AppViewModel, session: Session, repo: WbRepository, initialTab:
                     Route.Vouchers -> VouchersScreen(repo) { route = Route.Main }
                     Route.VirtualScreen -> VirtualScreenScreen { route = Route.Main }
                     Route.Extensions -> ExtensionsScreen { route = Route.Main }
+                    Route.Proxies -> ProxiesScreen(repo = repo, onBack = { route = Route.Main })
                 }
             }
         }
@@ -253,6 +303,27 @@ fun AppShell(vm: AppViewModel, session: Session, repo: WbRepository, initialTab:
             GatewayLogSheet(vm, onClose = { showGatewayLogs = false })
         }
     }
+}
+
+/** 轮询 overview 计算「需重新登录」的账号数；同时受 AppViewModel 鉴权巡检信号驱动立即刷新。 */
+@Composable
+private fun produceAuthBadCount(repo: WbRepository, refreshTick: Long): State<Int> {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val count = remember { mutableIntStateOf(0) }
+    LaunchedEffect(repo, refreshTick, lifecycleOwner) {
+        suspend fun poll() {
+            val ov = runCatching { repo.overview() }.getOrNull()
+            if (ov != null) count.intValue = ov.accounts.count { AccountAuth.needsRelogin(it) }
+        }
+        poll()
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                delay(12_000L)
+                poll()
+            }
+        }
+    }
+    return count
 }
 
 @Composable

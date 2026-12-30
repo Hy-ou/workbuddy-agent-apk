@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.workbuddy2api.panel.data.Account
+import com.workbuddy2api.panel.data.AccountAuth
 import com.workbuddy2api.panel.data.LogEntry
 import com.workbuddy2api.panel.data.ModelLock
 import com.workbuddy2api.panel.data.Overview
@@ -49,13 +50,17 @@ import java.time.format.DateTimeFormatter
 
 /** 账号状态（移动端统一口径）。 */
 internal fun statusLabel(a: Account): Pair<String, Tone> = when {
+    AccountAuth.needsRelogin(a) -> AccountAuth.RELOGIN_LABEL to Tone.Bad
+    a.proxyBlocked.isNotBlank() -> "因代理暂停" to Tone.Warn
     a.disabled -> "已禁用" to Tone.Bad
-    a.cooling -> "冷却中" to Tone.Warn
+    a.cooling -> (if (a.coolKind == "auth") "鉴权冷却" else "冷却中") to Tone.Warn
     a.paused -> "已暂停" to Tone.Neutral
     else -> "可用" to Tone.Ok
 }
 
 internal fun riskScore(a: Account): Int = when {
+    AccountAuth.needsRelogin(a) -> 120
+    AccountAuth.isAuthSuspect(a) -> 95
     a.disabled -> 100
     a.cooling -> 80
     a.paused -> 60

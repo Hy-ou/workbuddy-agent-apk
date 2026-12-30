@@ -116,7 +116,7 @@ private sealed interface PendingConfirm {
  * 屏幕不自建 Scaffold，顶部栏由本屏自带（规范第 6 节）。
  */
 @Composable
-fun TasksScreen(repo: WbRepository) {
+fun TasksScreen(repo: WbRepository, onOpenAccountRelogin: (String) -> Unit = {}) {
     val colors = LocalWbColors.current
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
@@ -190,6 +190,12 @@ fun TasksScreen(repo: WbRepository) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val bodyText = (e as? com.workbuddy2api.panel.data.WbHttpException)?.body.orEmpty()
+            if (com.workbuddy2api.panel.data.AccountAuth.isAuthErrorText(e.message.orEmpty()) ||
+                com.workbuddy2api.panel.data.AccountAuth.isAuthErrorText(bodyText)
+            ) {
+                overviewLoader.refresh(quiet = true)
+            }
             val previous = tasksState
             if (previous is Loadable.Ready<*>) {
                 // 已有数据时保留旧列表，只提示失败。
@@ -253,6 +259,7 @@ fun TasksScreen(repo: WbRepository) {
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 snackbar.runAction(block)
+                overviewLoader.refresh(quiet = true)
                 if (expandedUid == uid) tasksReload++
             } finally {
                 busyAccount = null
@@ -271,6 +278,7 @@ fun TasksScreen(repo: WbRepository) {
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 snackbar.runAction(block)
+                overviewLoader.refresh(quiet = true)
                 if (expandedUid == uid) tasksReload++
             } finally {
                 busyTaskKey = null
@@ -381,6 +389,7 @@ fun TasksScreen(repo: WbRepository) {
                             onRetry = { tasksReload++ },
                             onClaim = { claimTask(uid, it) },
                             onAutoTask = { autoTask(uid, it) },
+                            onGoRelogin = { onOpenAccountRelogin(uid) },
                         )
                     }
 
@@ -618,7 +627,11 @@ private fun ScanResultCard(scan: ScanResult) {
                 if (group.growthError.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = group.growthError,
+                        text = if (com.workbuddy2api.panel.data.AccountAuth.isAuthErrorText(group.growthError)) {
+                            "登录态已失效（上游 401），请到「账号」页重新登录"
+                        } else {
+                            com.workbuddy2api.panel.data.WbErrors.humanize(group.growthError)
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = c.bad,
                         maxLines = 2,
@@ -695,8 +708,10 @@ private fun AccountTasksCard(
     onRetry: () -> Unit,
     onClaim: (TaskItem) -> Unit,
     onAutoTask: (TaskItem) -> Unit,
+    onGoRelogin: () -> Unit = {},
 ) {
     val c = LocalWbColors.current
+    val needRelogin = com.workbuddy2api.panel.data.AccountAuth.needsRelogin(account)
     val tasks = (tasksState as? Loadable.Ready<AccountTasks>)?.data?.tasks.orEmpty()
     val summary = if (tasks.isEmpty()) {
         null
@@ -729,6 +744,13 @@ private fun AccountTasksCard(
             }
             RealmBadge(account.realm)
             Spacer(Modifier.width(4.dp))
+            if (needRelogin) {
+                com.workbuddy2api.panel.ui.components.StatusChip(
+                    text = "需重新登录",
+                    tone = com.workbuddy2api.panel.ui.components.Tone.Bad,
+                )
+                Spacer(Modifier.width(4.dp))
+            }
             Icon(
                 imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                 contentDescription = if (expanded) "收起" else "展开",
@@ -738,6 +760,15 @@ private fun AccountTasksCard(
 
         if (expanded) {
             Spacer(Modifier.height(10.dp))
+            if (needRelogin) {
+                WbButton(
+                    text = "登录态已失效（401）· 点此重新登录",
+                    onClick = onGoRelogin,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    primary = true,
+                    tone = com.workbuddy2api.panel.ui.components.Tone.Bad,
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WbButton(
                     text = "全部接受",
@@ -784,7 +815,14 @@ private fun AccountTasksCard(
             when (tasksState) {
                 null -> LoadingBox()
                 is Loadable.Loading -> LoadingBox()
-                is Loadable.Failed -> ErrorBox(tasksState.message, onRetry = onRetry)
+                is Loadable.Failed -> {
+                    val friendly = if (com.workbuddy2api.panel.data.AccountAuth.isAuthErrorText(tasksState.message)) {
+                        "该账号登录态已失效（上游 401），请重新登录鉴权" + (if (!needRelogin) "（正在同步到账号列表）" else "（见上方「重新登录」按钮）")
+                    } else {
+                        tasksState.message
+                    }
+                    ErrorBox(friendly, onRetry = onRetry)
+                }
                 else -> {
                     if (tasks.isEmpty()) {
                         EmptyState(

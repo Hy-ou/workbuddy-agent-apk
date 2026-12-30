@@ -72,5 +72,6 @@ enum class BulkAction(val path: String, val label: String, val async: Boolean) {
     TRAVEL_ALL("travel_all", "全部旅行", true),
     ACTIVITY_ALL("activity_all", "全部活动", true),
     KEEPALIVE_ALL("keepalive_all", "全部保活", true),
+    LIVENESS_ALL("liveness_all", "全部测活", true),
     BALANCE_ALL("balance_all", "全部刷新余额", false),
 }

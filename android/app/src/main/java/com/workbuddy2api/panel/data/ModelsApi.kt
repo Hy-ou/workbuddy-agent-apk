@@ -28,6 +28,9 @@ data class ActionResult(
     val credit: Double? = null,
     val energy: Double? = null,
     val claimed: Boolean? = null,
+    val total: Int = 0,
+    val deleted: Int = 0,
+    val moved: Int = 0,
     @SerialName("claim_error") val claimError: String = "",
     val skipped: Boolean = false,
     @SerialName("progress_before") val progressBefore: String = "",
@@ -64,6 +67,17 @@ data class LoginPoll(
     @SerialName("checkin_message") val checkinMessage: String = "",
     val error: String = "",
     val message: String = "",
+    @SerialName("still_disabled") val stillDisabled: Boolean = false,
+    @SerialName("disabled_reason") val disabledReason: String = "",
+    @SerialName("proxy_kept") val proxyKept: Boolean = false,
+    val proxy: ProxyAccountInfo? = null,
+)
+
+/** 单号测活接口返回：{"result":{...},"reply":"..."}。 */
+@Serializable
+data class AccountLivenessResp(
+    val result: LivenessInfo? = null,
+    val reply: String = "",
 )
 
 // ── 套餐 ──────────────────────────────────────────────────────────────

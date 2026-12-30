@@ -26,14 +26,46 @@ data class Overview(
     val disabled: Int = 0,
     val paused: Int = 0,
     @SerialName("in_flight_full") val inFlightFull: Int = 0,
+    @SerialName("proxy_blocked") val proxyBlocked: Int = 0,
     val accounts: List<Account> = emptyList(),
     @SerialName("model_locks") val modelLocks: List<ModelLock>? = null,
+    val proxies: ProxyOverviewSummary? = null,
+)
+
+@Serializable
+data class ProxyOverviewSummary(
+    val pools: Int = 0,
+    val proxies: Int = 0,
+    @SerialName("require_bound") val requireBound: Boolean = false,
+    val warnings: ProxyWarnings? = null,
+    val accounts: Map<String, ProxyAccountInfo> = emptyMap(),
+)
+
+@Serializable
+data class LivenessInfo(
+    val at: String? = null,
+    val ok: Boolean = false,
+    val model: String = "",
+    val status: Int = 0,
+    val error: String = "",
+    @SerialName("duration_ms") val durationMs: Long = 0,
+    val scheduled: Boolean = false,
+)
+
+@Serializable
+data class SessionRevokedInfo(
+    val reason: String = "",
+    val title: String = "",
+    val content: String = "",
+    @SerialName("revoked_at") val revokedAt: String? = null,
+    @SerialName("checked_at") val checkedAt: String? = null,
 )
 
 @Serializable
 data class Account(
     val uid: String = "",
     val nickname: String = "",
+    val note: String = "",
     val credits: Double = 0.0,
     @SerialName("credits_total") val creditsTotal: Double = 0.0,
     @SerialName("credits_expiring") val creditsExpiring: Double = 0.0,
@@ -46,7 +78,15 @@ data class Account(
     val reason: String = "",
     val realm: String = "cn",
     val disabled: Boolean = false,
+    @SerialName("disabled_reason") val disabledReason: String = "",
     val paused: Boolean = false,
+    @SerialName("proxy_blocked") val proxyBlocked: String = "",
+    @SerialName("auth_invalid") val authInvalid: Boolean = false,
+    @SerialName("auth_error") val authError: String = "",
+    @SerialName("session_dead_fails") val sessionDeadFails: Int = 0,
+    @SerialName("session_revoked") val sessionRevoked: SessionRevokedInfo? = null,
+    @SerialName("last_liveness") val lastLiveness: LivenessInfo? = null,
+    @SerialName("err_total") val errTotal: Long = 0,
     @SerialName("success_count") val successCount: Long = 0,
     @SerialName("last_success") val lastSuccess: String = "",
     @SerialName("last_err") val lastErr: String = "",

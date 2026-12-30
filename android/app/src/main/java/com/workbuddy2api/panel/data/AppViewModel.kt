@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /**
  * 应用级状态：连接会话 + 当前仓库 + 内置网关 + Agent 客户端。
@@ -45,6 +47,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _connectError = MutableStateFlow<String?>(null)
     val connectError: StateFlow<String?> = _connectError.asStateFlow()
 
+    /**
+     * 鉴权巡检信号：每次触发后台只读鉴权检查后递增。
+     * 账号列表 / 总览订阅它，在收到信号时立即静默刷新 overview，
+     * 让「启动默认请求后才发现 401」的账号几秒内就在列表中标成「需重新登录」。
+     */
+    private val _authRefreshTick = MutableStateFlow(0L)
+    val authRefreshTick: StateFlow<Long> = _authRefreshTick.asStateFlow()
+
+    private var lastAuthCheckAt = 0L
+
     init {
         viewModelScope.launch {
             val s = runCatching { settings.load() }.getOrElse { Session() }
@@ -59,11 +71,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val st = gateway.start()
                 if (st is GatewayStatus.Running) {
                     attachSession(localUrl(st.port), st.apiKey, local = true, s)
+                    ensureNoUpstreamNotices(_repo.value)
+                    kickAuthCheck(force = true)
                 } else {
                     _connectError.value = (st as? GatewayStatus.Failed)?.message
                 }
             } else {
                 attachSession(s.serverUrl, s.apiKey, local = false, s)
+                kickAuthCheck(force = true)
+            }
+        }
+    }
+
+    /** 确保服务端不拉取/弹出上游官方公告（老配置或未重启网关兜底，失败静默）。 */
+    private suspend fun ensureNoUpstreamNotices(r: WbRepository?) {
+        if (r == null || r.isDemo) return
+        runCatching {
+            r.saveConfig(
+                kotlinx.serialization.json.buildJsonObject {
+                    putJsonObject("panel") {
+                        put("announcements", false)
+                        put("update_check", false)
+                    }
+                },
+            )
+        }
+    }
+
+    /**
+     * 触发一轮后台鉴权检查并安排后续列表重拉。
+     * [force] = false 时做 45 秒节流（用于 ON_RESUME 等高频回调）。
+     */
+    fun kickAuthCheck(force: Boolean = false) {
+        val r = _repo.value ?: return
+        if (r.isDemo) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastAuthCheckAt < 45_000L) return
+        lastAuthCheckAt = now
+        viewModelScope.launch {
+            r.triggerAuthCheck()
+            // 后台巡检异步执行：2.5s、7s、15s 各推一次刷新信号，及时把新出的 401 刷进账号卡片。
+            listOf(2_500L, 4_500L, 8_000L).forEach { wait ->
+                kotlinx.coroutines.delay(wait)
+                _authRefreshTick.value = _authRefreshTick.value + 1
             }
         }
     }
@@ -95,6 +145,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _session.value = next
                 _repo.value = candidate
                 _agentClient.value = OpenAiClient(normalized, key.trim())
+                ensureNoUpstreamNotices(candidate)
+                kickAuthCheck(force = true)
             } catch (e: Exception) {
                 candidate.close()
                 _connectError.value = e.message?.takeIf { it.isNotBlank() } ?: "连接失败，请检查地址与 API Key"
@@ -161,7 +213,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun ensureLocalGateway() {
         val s = _session.value ?: return
-        if (!s.local || s.demo) return
+        if (s.demo) return
+        kickAuthCheck(force = false)
+        if (!s.local) return
         viewModelScope.launch {
             val st = runCatching { gateway.ensureRunning() }.getOrNull() ?: return@launch
             if (st is GatewayStatus.Running) {
@@ -232,6 +286,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _session.value = next
         _repo.value = RemoteWbRepository(url, key)
         _agentClient.value = OpenAiClient(url, key)
+        if (local) {
+            // 本地内置网关确保上游公告/更新拉取关闭（幂等，已在 false 时网关原样返回）。
+            viewModelScope.launch { ensureNoUpstreamNotices(_repo.value) }
+        }
     }
 
     private fun localUrl(port: Int): String = "http://127.0.0.1:$port"

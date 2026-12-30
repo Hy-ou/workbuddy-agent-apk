@@ -303,7 +303,10 @@ class LocalGatewayManager private constructor(private val app: Application) {
 
     private fun ensureConfig(): File {
         val f = configFile()
-        if (f.isFile && f.length() > 2) return f
+        if (f.isFile && f.length() > 2) {
+            disableUpstreamNotices(f)
+            return f
+        }
         val port = pickPort()
         val key = generateApiKey()
         val json = buildJsonObject {
@@ -311,7 +314,12 @@ class LocalGatewayManager private constructor(private val app: Application) {
             put("api_key", key)
             put("auth_dir", "./auths")
             put("state_file", "./data/state.json")
-            putJsonObject("panel") { put("package_detail_limit", 5) }
+            putJsonObject("panel") {
+                put("package_detail_limit", 5)
+                // 关闭内置网关的上游公告与上游版本拉取提示（手机端只做本地管理，不拉取上游公告）。
+                put("announcements", false)
+                put("update_check", false)
+            }
             putJsonObject("server") { put("read_timeout", "300s") }
             putJsonObject("logging") {
                 put("request_archive_enabled", true)
@@ -341,6 +349,23 @@ class LocalGatewayManager private constructor(private val app: Application) {
         File(workDir(), "auths").mkdirs()
         File(workDir(), "data").mkdirs()
         return f
+    }
+
+    /** 老版本已生成的本地 config.json 迁移：把上游公告与更新拉取开关关掉（幂等）。 */
+    private fun disableUpstreamNotices(f: File) {
+        runCatching {
+            val root = readConfig() ?: return
+            val panel = (root["panel"] as? JsonObject) ?: JsonObject(emptyMap())
+            if (panel["announcements"]?.jsonPrimitive?.contentOrNull == "false" &&
+                panel["update_check"]?.jsonPrimitive?.contentOrNull == "false"
+            ) {
+                return
+            }
+            val updatedPanel = JsonObject(panel + ("announcements" to kotlinx.serialization.json.JsonPrimitive(false)) +
+                ("update_check" to kotlinx.serialization.json.JsonPrimitive(false)))
+            val updated = JsonObject(root + ("panel" to updatedPanel))
+            f.writeText(updated.toString())
+        }
     }
 
     private fun readConfig(): JsonObject? = runCatching {

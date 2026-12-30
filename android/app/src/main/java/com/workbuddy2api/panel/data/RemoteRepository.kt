@@ -4,6 +4,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.IOException
@@ -94,24 +96,74 @@ class RemoteWbRepository(serverUrl: String, apiKey: String) : WbRepository {
     override suspend fun saveConfig(patch: JsonObject): ConfigSaveResult =
         postJson("config", patch.toString(), timeout = 60)
 
-    override suspend fun loginStart(realm: String): LoginStart {
-        val body = buildJsonObject { put("realm", if (realm == "global") "global" else "cn") }.toString()
+    override suspend fun loginStart(realm: String, pool: String): LoginStart {
+        val body = buildJsonObject {
+            put("realm", if (realm == "global") "global" else "cn")
+            if (pool.isNotBlank()) put("pool", pool)
+        }.toString()
         return postJson("login/start", body, timeout = 60)
     }
 
     override suspend fun loginPoll(state: String): LoginPoll =
         getJson("login/poll?state=" + enc(state), timeout = 60)
 
-    override suspend fun importCockpit(fileName: String, content: ByteArray): ImportResult =
-        WbJson.decodeFromString<ImportResult>(
-            api.postFile("import/cockpit", fileName, content, timeoutSec = 300),
+    override suspend fun reloginStart(uid: String, realm: String): LoginStart =
+        try {
+            postJson("accounts/${enc(uid)}/relogin", "{}", timeout = 60)
+        } catch (e: WbHttpException) {
+            if (e.status == 404 || e.status == 405) {
+                loginStart(realm = realm, pool = "")
+            } else {
+                throw e
+            }
+        }
+
+    override suspend fun accountLiveness(uid: String, model: String): AccountLivenessResp {
+        val body = buildJsonObject {
+            if (model.isNotBlank()) put("model", model)
+        }.toString()
+        return postJson("accounts/${enc(uid)}/liveness", body, timeout = 120)
+    }
+
+    override suspend fun triggerAuthCheck(): Boolean = runCatching {
+        val obj = parseObject(api.post("auth_check", "{}", timeoutSec = 30))
+        (obj["started"] as? JsonPrimitive)?.booleanOrNull ?: true
+    }.getOrDefault(false)
+
+    override suspend fun importCockpit(fileName: String, content: ByteArray, proxyPool: String): ImportResult {
+        val fields = if (proxyPool.isNotBlank()) mapOf("proxy_pool" to proxyPool) else emptyMap()
+        return WbJson.decodeFromString(
+            api.postFile("import/cockpit", fileName, content, timeoutSec = 300, extraFields = fields),
         )
+    }
 
     override suspend fun accountAction(uid: String, action: AccountAction): ActionResult =
         postJson("accounts/${enc(uid)}/${action.path}", null, timeout = 120)
 
     override suspend fun bulkAction(action: BulkAction): ActionResult =
         postJson(action.path, null, timeout = if (action.async) 30 else 180)
+
+    override suspend fun batchAccountAction(action: String, uids: List<String>): ActionResult {
+        val body = buildJsonObject {
+            put("action", action)
+            put("uids", JsonArray(uids.map { JsonPrimitive(it) }))
+        }.toString()
+        val root = parseObject(api.post("accounts/batch", body, timeoutSec = 60))
+        val failed = (root["failed"] as? JsonArray)?.size ?: 0
+        val started = (root["started"] as? JsonPrimitive)?.booleanOrNull ?: false
+        val total = (root["total"] as? JsonPrimitive)?.let { (it as? JsonPrimitive)?.contentOrNull?.toIntOrNull() } ?: uids.size
+        return ActionResult(
+            ok = failed == 0,
+            started = started,
+            total = total,
+            message = if (action == "liveness") {
+                if (started) "已开始后台测活 $total 个账号" else "已提交测活请求"
+            } else {
+                "成功 ${uids.size - failed} 个" + (if (failed > 0) "，失败 $failed 个" else "")
+            },
+            error = if (failed > 0 && action != "liveness") "有 $failed 个账号操作未成功" else "",
+        )
+    }
 
     override suspend fun providers(): ProvidersPage = getJson("providers", timeout = 60)
 
@@ -166,8 +218,150 @@ class RemoteWbRepository(serverUrl: String, apiKey: String) : WbRepository {
     override suspend fun providerCheckin(id: String): ProviderCheckinResult =
         postJson("providers/accounts/${enc(id)}/checkin", "{}", timeout = 60)
 
+    override suspend fun providerBindProxy(id: String, proxyId: String): ActionResult {
+        val body = buildJsonObject {
+            put("ids", JsonArray(listOf(JsonPrimitive(id))))
+            put("action", "proxy")
+            put("proxy_id", proxyId)
+        }.toString()
+        val root = parseObject(api.post("providers/batch", body, timeoutSec = 60))
+        val failed = (root["failed"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        val firstErr = failed.firstNotNullOfOrNull { (it["error"] as? JsonPrimitive)?.contentOrNull }.orEmpty()
+        return ActionResult(
+            ok = failed.isEmpty() && firstErr.isBlank(),
+            error = firstErr,
+            message = if (failed.isEmpty()) "代理绑定已保存" else firstErr,
+        )
+    }
+
     override suspend fun providerDelete(id: String): ActionResult =
         postJson("providers/accounts/${enc(id)}/delete", "{}", timeout = 60)
+
+    // ── 代理池 ────────────────────────────────────────────────────────
+
+    override suspend fun proxies(): ProxiesResp = getJson("proxies", timeout = 30)
+
+    override suspend fun previewProxies(text: String, scheme: String): List<ProxyLine> {
+        val body = buildJsonObject {
+            put("text", text)
+            put("scheme", scheme)
+        }.toString()
+        return postJson<ProxyPreviewResp>("proxies/preview", body, timeout = 30).lines.orEmpty()
+    }
+
+    override suspend fun importProxies(
+        text: String,
+        scheme: String,
+        poolId: String,
+        expiresAtIso: String?,
+    ): ProxyImportResp {
+        val body = buildJsonObject {
+            put("text", text)
+            put("scheme", scheme)
+            put("pool", poolId)
+            if (!expiresAtIso.isNullOrBlank()) put("expires_at", expiresAtIso)
+        }.toString()
+        return postJson("proxies/import", body, timeout = 60)
+    }
+
+    override suspend fun exportProxies(): String =
+        api.getRaw("proxies/export", timeoutSec = 30).body
+
+    override suspend fun updateProxy(
+        id: String,
+        name: String,
+        url: String,
+        poolId: String,
+        expiresAtIso: String?,
+        clearExpiry: Boolean,
+    ): ActionResult {
+        val body = buildJsonObject {
+            put("name", name)
+            put("url", url)
+            put("pool", poolId)
+            if (expiresAtIso != null) put("expires_at", expiresAtIso)
+            put("clear_expiry", clearExpiry)
+        }.toString()
+        return postJson("proxies/${enc(id)}", body, timeout = 60)
+    }
+
+    override suspend fun testProxy(id: String): ActionResult =
+        postJson("proxies/${enc(id)}/test", "{}", timeout = 50)
+
+    override suspend fun testAllProxies(): ActionResult =
+        postJson("proxies/test_all", "{}", timeout = 30)
+
+    override suspend fun switchProxyScheme(ids: List<String>, scheme: String): ActionResult {
+        val body = buildJsonObject {
+            put("ids", JsonArray(ids.map { JsonPrimitive(it) }))
+            put("scheme", scheme)
+        }.toString()
+        val root = parseObject(api.post("proxies/scheme", body, timeoutSec = 60))
+        val updated = (root["updated"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
+        val skipped = (root["skipped"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
+        return ActionResult(ok = true, message = "已切换 $updated 个代理为 $scheme" + (if (skipped > 0) "，跳过 $skipped 个" else ""))
+    }
+
+    override suspend fun deleteProxies(ids: List<String>): ActionResult {
+        val body = buildJsonObject {
+            put("ids", JsonArray(ids.map { JsonPrimitive(it) }))
+        }.toString()
+        return postJson("proxies/delete", body, timeout = 60)
+    }
+
+    override suspend fun deleteUnavailableProxies(): ActionResult =
+        postJson("proxies/delete_unavailable", "{}", timeout = 60)
+
+    override suspend fun saveProxySettings(settings: ProxySettings): ProxySettings {
+        val body = buildJsonObject {
+            put("require_bound", settings.requireBound)
+            put("health_minutes", settings.healthMinutes)
+            put("exit_minutes", settings.exitMinutes)
+            put("rebind_minutes", settings.rebindMinutes)
+            put("expiry_warn_days", settings.expiryWarnDays)
+            settings.exitIpUrls?.let { urls ->
+                put("exit_ip_urls", JsonArray(urls.filter { it.isNotBlank() }.map { JsonPrimitive(it) }))
+            }
+        }.toString()
+        return postJson<ProxySettingsResp>("proxies/settings", body, timeout = 30).settings
+    }
+
+    override suspend fun bindProxies(
+        uids: List<String>,
+        pool: String,
+        proxy: String,
+        unbind: Boolean,
+    ): List<ProxyBindResult> {
+        val body = buildJsonObject {
+            put("uids", JsonArray(uids.map { JsonPrimitive(it) }))
+            when {
+                unbind -> put("unbind", true)
+                proxy.isNotBlank() -> put("proxy", proxy)
+                pool.isNotBlank() -> put("pool", pool)
+            }
+        }.toString()
+        return postJson<ProxyBindResp>("proxies/bind", body, timeout = 60).results
+    }
+
+    private fun proxyPoolBody(input: ProxyPoolInput): String = buildJsonObject {
+        put("name", input.name)
+        put("max_per_proxy", input.maxPerProxy)
+        put("default_cn", input.defaultCn)
+        put("default_global", input.defaultGlobal)
+        put("adopt_unbound", input.adoptUnbound)
+    }.toString()
+
+    override suspend fun createProxyPool(input: ProxyPoolInput): String =
+        postJson<ProxyPoolCreated>("proxy_pools", proxyPoolBody(input), timeout = 30).id
+
+    override suspend fun updateProxyPool(id: String, input: ProxyPoolInput): ActionResult =
+        postJson("proxy_pools/${enc(id)}", proxyPoolBody(input), timeout = 30)
+
+    override suspend fun deleteProxyPool(id: String): ActionResult =
+        postJson("proxy_pools/${enc(id)}/delete", "{}", timeout = 30)
+
+    override suspend fun rebalanceProxyPool(id: String): ActionResult =
+        postJson("proxy_pools/${enc(id)}/rebalance", "{}", timeout = 60)
 
     /**
      * 导出账号凭证。
